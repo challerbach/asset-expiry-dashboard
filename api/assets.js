@@ -2,7 +2,7 @@
 // Returns all active assets with the raw value of the mapped expiry field.
 // The traffic light is computed in the frontend, so thresholds change without a new request.
 import { send, authProblem, authorized, damBase, hubOf, credentialsFor } from '../lib/http.mjs';
-import { getToken, fetchAssetsWithField } from '../lib/amplience.mjs';
+import { getToken, fetchAssetsWithField, ASSET_TYPES, DEFAULT_TYPES } from '../lib/amplience.mjs';
 
 const cache = new Map();
 const TTL = 60_000;
@@ -15,15 +15,17 @@ export default async function handler(req, res) {
   const url = new URL(req.url, 'http://x');
   const schema = url.searchParams.get('schema') || 'hbrightsv1';
   const field = url.searchParams.get('field') || '07rightsexpiry';
-  const key = `${hub}/${schema}/${field}`;
+  const asked = (url.searchParams.get('types') || '').split(',').map((t) => t.trim().toUpperCase()).filter((t) => ASSET_TYPES.includes(t));
+  const types = asked.length ? [...new Set(asked)] : DEFAULT_TYPES;
+  const key = `${hub}/${schema}/${field}/${types.join(',')}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL && !url.searchParams.has('fresh')) return send(res, 200, { ...hit.data, cached: true });
   try {
     const t0 = Date.now();
-    const { total, assets, source, restErrorSample } = await fetchAssetsWithField(await getToken(creds), { schema, field, damBase: damBase() });
+    const { total, assets, source, restErrorSample } = await fetchAssetsWithField(await getToken(creds), { schema, field, damBase: damBase(), types });
     const failed = assets.filter((a) => a.metadataError);
     const data = {
-      hub, schema, field, total, metadataSource: source, restErrorSample,
+      hub, schema, field, types, total, metadataSource: source, restErrorSample,
       metadataErrors: failed.length, metadataErrorSample: failed[0]?.metadataError || null, loadedAt: new Date().toISOString(), ms: Date.now() - t0,
       assets: assets.map((a) => ({
         id: a.id, assetId: a.assetId, name: a.name, label: a.label, published: a.published,

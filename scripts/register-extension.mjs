@@ -26,6 +26,7 @@ const params = {
   field: env.EXPIRY_FIELD || '07rightsexpiry',
   soonDays: 7,
   upcomingDays: 30,
+  assetTypes: (env.ASSET_TYPES || 'IMAGE,VIDEO').split(','),
   // Dynamic Media endpoint for previews; defaults to the hub name (set MEDIA_ENDPOINT if it differs)
   mediaEndpoint: env.MEDIA_ENDPOINT || undefined
 };

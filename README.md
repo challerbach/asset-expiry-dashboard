@@ -56,7 +56,8 @@ A key only opens its own hub. Unsuffixed `AMPLIENCE_PAT` / `EXTENSION_KEY` apply
 2. Add `AMPLIENCE_PAT_<hubId>` and `EXTENSION_KEY_<hubId>` in Vercel, then redeploy.
 3. Set `DC_HUB_ID` and `EXTENSION_KEY_<hubId>` in your local `.env` and run
    `npm run register-extension -- https://asset-expiry-dashboard.vercel.app --apply`.
-   Installation parameters: `{ "key": "<EXTENSION_KEY>", "schema": "<schema>", "field": "<field>", "soonDays": 7, "upcomingDays": 30 }`.
+   Installation parameters: `{ "key": "<EXTENSION_KEY>", "schema": "<schema>", "field": "<field>", "soonDays": 7, "upcomingDays": 30, "assetTypes": ["IMAGE", "VIDEO"], "mediaEndpoint": "<endpoint>" }`.
+   `assetTypes` limits the dashboard to these DAM types (IMAGE, VIDEO, SET, SPIN, DOCUMENT, TEXT); default images and videos.
 
 For direct testing outside Dynamic Content: `https://asset-expiry-dashboard.vercel.app/?hub=<hubId>&key=<key>`.
 

@@ -20,6 +20,7 @@ const qs = new URLSearchParams(location.search);
 let key = qs.get('key') || '';
 let hubId = qs.get('hub') || '';
 let mediaEndpoint = qs.get('endpoint') || '';
+let assetTypes = (qs.get('types') || 'IMAGE,VIDEO').split(',');
 let rows = [], loadedAt = null, metaIssue = null, tab = 'action', zone = null, q = '', openId = null, busy = false;
 const replacements = store.get('expiryReplacements', {});
 const usage = {}; // assetId -> { loading, error, items, sel: Set, results: {}, busy }
@@ -101,10 +102,12 @@ async function load(fresh) {
   if (busy) return;
   busy = true; $('refBtn').disabled = true;
   try {
-    const d = await api(`/api/assets?schema=${encodeURIComponent(cfg.schema)}&field=${encodeURIComponent(cfg.field)}${fresh ? '&fresh=1' : ''}`);
+    const d = await api(`/api/assets?schema=${encodeURIComponent(cfg.schema)}&field=${encodeURIComponent(cfg.field)}&types=${encodeURIComponent(assetTypes.join(','))}${fresh ? '&fresh=1' : ''}`);
     rows = d.assets; loadedAt = new Date(d.loadedAt);
     metaIssue = d.metadataErrors ? `Metadata could not be read for ${d.metadataErrors} of ${d.total} assets (${d.metadataErrorSample}). They are listed under Needs metadata.` : null;
-    $('meta').textContent = `${d.total} assets · as of ${fmtTime(loadedAt)}`;
+    const kinds = (d.types || assetTypes).map((t) => ({ IMAGE: 'images', VIDEO: 'videos', SET: 'sets', SPIN: 'spins', DOCUMENT: 'documents', TEXT: 'text files' }[t] || t.toLowerCase()));
+    const label = kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}` : kinds[0];
+    $('meta').textContent = `${d.total} ${label} · as of ${fmtTime(loadedAt)}`;
     render();
   } catch (e) {
     $('banner').innerHTML = `<div class="banner banner--error"><b>Assets could not be loaded.</b> ${esc(e.message)}</div>`;
@@ -399,6 +402,7 @@ async function boot() {
       const sdk = await Promise.race([init(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3000))]);
       hubId = sdk.hub?.id ?? sdk.hubId ?? hubId;
       mediaEndpoint = sdk.params?.installation?.mediaEndpoint || mediaEndpoint || sdk.hub?.name || '';
+      if (Array.isArray(sdk.params?.installation?.assetTypes) && sdk.params.installation.assetTypes.length) assetTypes = sdk.params.installation.assetTypes;
       const p = sdk.params?.installation || {};
       if (p.key) key = p.key;
       if (!store.get('expiryCfg', null)) {
