@@ -206,8 +206,7 @@ function openDrawer(id) {
         <dt>Asset ID</dt><dd><code>${esc(a.assetId)}</code></dd>
       </dl>
       <div class="step"><h3 class="step__title"><span class="step__num">1</span>Unpublish</h3>
-        ${a.published ? `<p>Removes the asset from delivery. Takes effect once the CDN cache expires.</p><button class="btn btn--danger btn--sm" type="button" data-act="unpub">Unpublish asset</button>` : `<p class="done">Not published</p>`}
-        ${externalWarning(a)}</div>
+        ${a.published ? `<p>Removes the asset from delivery. Takes effect once the CDN cache expires.</p><button class="btn btn--danger btn--sm" type="button" data-act="unpub">Unpublish asset</button>` : `<p class="done">Not published</p>`}</div>
       <div class="step"><h3 class="step__title"><span class="step__num">2</span>Choose replacement</h3>
         ${rep ? `<div class="swap"><figure>${thumb(a, 'swap__img', 400)}<figcaption>Expiring</figcaption></figure><span class="swap__arrow" aria-hidden="true">→</span><figure>${thumb(rep, 'swap__img', 400)}<figcaption>${esc(rep.name)}</figcaption></figure></div><button class="btn btn--ghost btn--sm" type="button" data-act="pick">Choose another</button>` : `<p>Pick a valid, published asset from this hub.</p><button class="btn btn--primary btn--sm" type="button" data-act="pick">Choose replacement</button>`}</div>
       <div class="step"><h3 class="step__title"><span class="step__num">3</span>Swap references</h3>${usageHtml(a, rep)}</div>
@@ -217,7 +216,6 @@ function openDrawer(id) {
 }
 
 const STATUS = { LATEST: ['Published', 'chip--live'], EARLY: ['Unpublished changes', 'chip--alert'], NONE: ['Never published', 'chip--off'], UNPUBLISHED: ['Unpublished', 'chip--off'] };
-const isExternal = (r) => r.kind === 'url' && !/amplience\.net$/i.test(r.host || '');
 
 async function loadUsages(a) {
   const u = (usage[a.assetId] = { loading: true, items: [], sel: new Set(), results: {} });
@@ -229,23 +227,15 @@ async function loadUsages(a) {
   if (openId === a.assetId) openDrawer(a.assetId);
 }
 
-function externalWarning(a) {
-  const u = usage[a.assetId];
-  if (!u || u.loading) return '';
-  const hosts = [...new Set(u.items.flatMap((i) => i.refs.filter(isExternal).map((r) => r.host)))];
-  const n = u.items.filter((i) => i.refs.some(isExternal)).length;
-  return n ? `<div class="banner banner--warn" style="margin:10px 0 0">${n} content ${n === 1 ? 'item loads' : 'items load'} this image from ${esc(hosts.join(', '))}. Unpublishing in Amplience does not remove it there; swap the references (step 3).</div>` : '';
-}
-
 function usageHtml(a, rep) {
   const u = usage[a.assetId];
   if (!u || u.loading) return '<p>Looking for content items that use this asset…</p>';
   if (u.error) return `<div class="banner banner--error">Usage could not be loaded: ${esc(u.error)}</div>`;
-  if (!u.items.length) return '<p>No active content item in this hub uses this asset.</p>';
+  if (!u.items.length) return '<p>No active content item in this hub references this asset through Content Hub.</p>';
   const rows = u.items.map((i) => {
     const r = u.results[i.id];
     const [st, stCls] = STATUS[i.publishingStatus] || [i.publishingStatus || 'Unknown', 'chip--off'];
-    const kinds = Object.entries(i.refs.reduce((m, x) => { const k = x.kind === 'image-link' ? 'Amplience image' : `URL ${x.host}`; m[k] = (m[k] || 0) + 1; return m; }, {}))
+    const kinds = Object.entries(i.refs.reduce((m, x) => { const k = x.kind === 'image-link' ? 'Amplience link' : 'Dynamic Media URL'; m[k] = (m[k] || 0) + 1; return m; }, {}))
       .map(([k, c]) => `<span class="chip">${esc(k)}${c > 1 ? ` ×${c}` : ''}</span>`).join(' ');
     let res = '';
     if (r?.error) res = `<div class="small t-error" style="color:var(--error)">${esc(r.error)}</div>`;
@@ -256,11 +246,9 @@ function usageHtml(a, rep) {
       <span class="usage__body"><span class="usage__label">${esc(i.label)}</span>
         <span class="usage__meta"><span class="chip">${esc((i.schema || '').split('/').pop())}</span> <span class="chip ${stCls}">${st}</span> ${kinds}</span>${res}</span></label>`;
   }).join('');
-  const ext = [...new Set(u.items.flatMap((i) => i.refs.filter(isExternal).map((x) => x.host)))];
   const pending = u.items.filter((i) => u.sel.has(i.id) && !(u.results[i.id] && !u.results[i.id].error));
   const toPublish = u.items.filter((i) => u.results[i.id]?.publishable && !u.results[i.id]?.published);
   return `<p>${u.items.length} content ${u.items.length === 1 ? 'item uses' : 'items use'} this asset.${rep ? ` References will point to <b>${esc(rep.name)}</b>.` : ''}</p>
-    ${ext.length && rep ? `<div class="banner banner--warn" style="margin:0 0 10px">For URLs on ${esc(ext.join(', '))} only the file name changes. ${esc(rep.name)} must also exist there.</div>` : ''}
     <div class="usages">${rows}</div>
     <div class="usage-actions">
       ${rep ? `<button class="btn btn--primary btn--sm" type="button" data-act="swap" ${pending.length && !u.busy ? '' : 'disabled'}>${u.busy ? 'Working…' : `Swap in ${pending.length} selected`}</button>` : '<span class="small muted">Choose a replacement first (step 2).</span>'}

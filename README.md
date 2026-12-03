@@ -73,10 +73,10 @@ For direct testing outside Dynamic Content: `https://asset-expiry-dashboard.verc
 
 ## Swapping references
 
+- Only Content Hub references count: Amplience image and video links, and Dynamic Media URLs on `amplience.net`.
+  Images loaded from other servers are ignored, since the dashboard has no rights metadata for them.
 - Usages are found with a content search for the asset name, then verified in each item's body.
-- Amplience image links: `id` and `name` change; crop, focal point and endpoint stay.
-- Image URLs (for example `images.example.com/.../<name>`): only the file name changes, the host stays.
-  The replacement must exist on that image server. Unpublishing in Amplience does not affect such URLs.
+- Links: `id` and `name` change; crop, focal point and endpoint stay. Dynamic Media URLs: only the name changes.
 - Swapping saves a new version (with a version check). Publishing needs a separate click and is only offered
   when the item had no other unpublished changes before.
 
