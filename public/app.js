@@ -202,7 +202,6 @@ function openDrawer(id) {
       <button class="preview-btn" type="button" data-act="zoom" title="Show full size">${thumb(a, 'preview', 900)}</button>
       <dl class="kv">
         <dt>Expires</dt><dd>${v.date ? fmtDate(v.date) : esc(a.expiryRaw || 'Not maintained')}</dd>
-        <dt>Field</dt><dd><code>${esc(cfg.schema)} / ${esc(cfg.field)}</code></dd>
         <dt>Published</dt><dd>${a.published ? 'Yes' : 'No'}</dd>
         <dt>Asset ID</dt><dd><code>${esc(a.assetId)}</code></dd>
       </dl>
@@ -348,17 +347,29 @@ async function nativePicker() {
   closeDialog(); setReplacement(cand);
 }
 
+/* The classic Dynamic Content app (app.amplience.net) opens the media browser for dashboards; the new
+   UI (nextgen.amplience.net) does not, so there the built-in list opens straight away. */
+const hostApp = () => { try { return new URL(sdk?.locationHref || document.referrer || '').host; } catch { return ''; } };
+const nativeBrowserAvailable = () => !!sdk?.connection && !/^nextgen\./i.test(hostApp());
+
 function picker() {
-  if (sdk?.connection) { nativePicker(); return; }
+  if (nativeBrowserAvailable()) { nativePicker(); return; }
   listPicker();
 }
 
-function listPicker() {
+function listPicker(filter = '') {
   const cur = rows.find((r) => r.assetId === openId);
-  const ok = views().filter((v) => v.zone === 'green' && v.a.published && v.a.assetId !== openId && isVideo(v.a) === isVideo(cur));
-  dialog('Choose replacement', `<p class="small muted">Valid, published ${isVideo(cur) ? 'videos' : 'images'}. A later version opens the Amplience asset browser here.</p>
-    <div class="pick">${ok.length ? ok.map((v) => `<button type="button" data-pick="${esc(v.a.assetId)}">${thumb(v.a, '', 300)}${esc(v.a.name)}</button>`).join('') : '<p>No valid assets available.</p>'}</div>`,
+  const ok = views().filter((v) => v.zone === 'green' && v.a.published && v.a.assetId !== openId && isVideo(v.a) === isVideo(cur))
+    .sort((x, y) => x.a.name.localeCompare(y.a.name));
+  const f = filter.toLowerCase();
+  const shown = ok.filter((v) => !f || v.a.name.toLowerCase().includes(f));
+  dialog('Choose replacement', `<p class="small muted">Valid, published ${isVideo(cur) ? 'videos' : 'images'} with usage rights beyond ${cfg.upcoming} days (${ok.length}).</p>
+    <input class="input" id="pickQ" type="search" placeholder="Search by name" value="${esc(filter)}" aria-label="Search replacements" style="margin-bottom:12px">
+    <div class="pick">${shown.length ? shown.map((v) => `<button type="button" data-pick="${esc(v.a.assetId)}">${thumb(v.a, '', 300)}<span class="pick__name">${esc(v.a.name)}</span><span class="pick__meta">Until ${fmtDate(v.date)}</span></button>`).join('') : '<p class="small muted">No matching assets.</p>'}</div>`,
   `<button class="btn btn--ghost" type="button" data-act="cancel">Cancel</button>`);
+  const q = $('pickQ');
+  q.focus(); q.setSelectionRange(q.value.length, q.value.length);
+  q.oninput = () => listPicker(q.value);
 }
 
 document.addEventListener('click', async (e) => {
