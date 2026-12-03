@@ -25,7 +25,9 @@ const params = {
   schema: env.EXPIRY_SCHEMA || 'hbrightsv1',
   field: env.EXPIRY_FIELD || '07rightsexpiry',
   soonDays: 7,
-  upcomingDays: 30
+  upcomingDays: 30,
+  // Dynamic Media endpoint for previews; defaults to the hub name (set MEDIA_ENDPOINT if it differs)
+  mediaEndpoint: env.MEDIA_ENDPOINT || undefined
 };
 
 async function dc(token, method, path, body) {
@@ -38,6 +40,7 @@ const parse = (s) => { try { return typeof s === 'string' ? JSON.parse(s) : s; }
 const same = (a, b) => JSON.stringify(parse(a)) === JSON.stringify(parse(b));
 
 const token = await getToken(env);
+if (!params.mediaEndpoint) params.mediaEndpoint = (await dc(token, 'GET', `/hubs/${env.DC_HUB_ID}`)).name;
 const list = (await dc(token, 'GET', `/hubs/${env.DC_HUB_ID}/extensions?size=100`))._embedded?.extensions ?? [];
 const current = list.find((e) => e.name === EXTENSION.name) ?? list.find((e) => e.category === 'DASHBOARD' && e.url === url);
 const wanted = { url, category: 'DASHBOARD', parameters: JSON.stringify(params), settings: JSON.stringify(SETTINGS) };

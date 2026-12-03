@@ -19,6 +19,7 @@ const cfg = Object.assign({ schema: 'hbrightsv1', field: '07rightsexpiry', soon:
 const qs = new URLSearchParams(location.search);
 let key = qs.get('key') || '';
 let hubId = qs.get('hub') || '';
+let mediaEndpoint = qs.get('endpoint') || '';
 let rows = [], loadedAt = null, metaIssue = null, tab = 'action', zone = null, q = '', openId = null, busy = false;
 const replacements = store.get('expiryReplacements', {});
 const usage = {}; // assetId -> { loading, error, items, sel: Set, results: {}, busy }
@@ -71,7 +72,14 @@ function nextStep(v) {
   if (CARE.includes(v.zone)) return { text: 'Add expiry date', cls: 'chip' };
   return { text: '', cls: '' };
 }
-const thumb = (a, cls) => (a.thumbUrl ? `<img class="${cls}" src="${esc(a.thumbUrl)}" alt="" loading="lazy">` : `<span class="${cls}"></span>`);
+/* Preview: Dynamic Media for published assets (sharp, any size), DAM thumbnail as fallback. */
+const dmUrl = (a, w) => (mediaEndpoint && a.published ? `https://cdn.media.amplience.net/i/${encodeURIComponent(mediaEndpoint)}/${encodeURIComponent(a.name)}?w=${w}&fmt=auto&qlt=80` : '');
+function thumb(a, cls, w = 120) {
+  const src = dmUrl(a, w) || a.thumbUrl;
+  if (!src) return `<span class="${cls} noimg"></span>`;
+  const fb = a.thumbUrl && src !== a.thumbUrl ? ` data-fallback="${esc(a.thumbUrl)}"` : '';
+  return `<img class="${cls}" src="${esc(src)}"${fb} alt="" loading="lazy">`;
+}
 
 async function api(path, opt = {}) {
   const r = await fetch(path, { ...opt, headers: { 'Content-Type': 'application/json', ...(key ? { 'x-extension-key': key } : {}), ...(hubId ? { 'x-hub-id': hubId } : {}), ...(opt.headers || {}) } });
@@ -121,7 +129,7 @@ function render() {
   $('rows').innerHTML = !loadedAt ? '<tr><td colspan="6" class="empty">Loading assets…</td></tr>' : list.length ? list.map((v) => {
     const s = nextStep(v);
     return `<tr class="row--click" data-id="${esc(v.a.assetId)}" tabindex="0">
-      <td><div class="asset">${thumb(v.a, 'thumb')}<span class="asset__name">${esc(v.a.name)}</span></div></td>
+      <td><div class="asset">${thumb(v.a, 'thumb', 96)}<span class="asset__name">${esc(v.a.name)}</span></div></td>
       <td class="num">${v.date ? fmtDate(v.date) : `<span class="muted">${esc(v.a.expiryRaw || '–')}</span>`}</td>
       <td class="num">${v.days ?? ''}</td>
       <td><span class="badge ${ZONE[v.zone].cls}">${esc(zLabel(v.zone))}</span></td>
@@ -178,7 +186,7 @@ function openDrawer(id) {
     <div class="drawer__head"><div><span class="badge ${ZONE[v.zone].cls}">${esc(zLabel(v.zone))}${when}</span><h2 class="drawer__title" id="drTitle">${esc(a.name)}</h2></div>
       <button class="x" type="button" data-act="close" aria-label="Close">×</button></div>
     <div class="drawer__body">
-      ${a.thumbUrl ? `<img class="preview" src="${esc(a.thumbUrl)}" alt="">` : ''}
+      <button class="preview-btn" type="button" data-act="zoom" title="Show full size">${thumb(a, 'preview', 900)}</button>
       <dl class="kv">
         <dt>Expires</dt><dd>${v.date ? fmtDate(v.date) : esc(a.expiryRaw || 'Not maintained')}</dd>
         <dt>Field</dt><dd><code>${esc(cfg.schema)} / ${esc(cfg.field)}</code></dd>
@@ -189,7 +197,7 @@ function openDrawer(id) {
         ${a.published ? `<p>Removes the asset from delivery. Takes effect once the CDN cache expires.</p><button class="btn btn--danger btn--sm" type="button" data-act="unpub">Unpublish asset</button>` : `<p class="done">Not published</p>`}
         ${externalWarning(a)}</div>
       <div class="step"><h3 class="step__title"><span class="step__num">2</span>Choose replacement</h3>
-        ${rep ? `<p class="done">Replacement: ${esc(rep.name)}</p><button class="btn btn--ghost btn--sm" type="button" data-act="pick">Choose another</button>` : `<p>Pick a valid, published asset from this hub.</p><button class="btn btn--primary btn--sm" type="button" data-act="pick">Choose replacement</button>`}</div>
+        ${rep ? `<div class="swap"><figure>${thumb(a, 'swap__img', 400)}<figcaption>Expiring</figcaption></figure><span class="swap__arrow" aria-hidden="true">→</span><figure>${thumb(rep, 'swap__img', 400)}<figcaption>${esc(rep.name)}</figcaption></figure></div><button class="btn btn--ghost btn--sm" type="button" data-act="pick">Choose another</button>` : `<p>Pick a valid, published asset from this hub.</p><button class="btn btn--primary btn--sm" type="button" data-act="pick">Choose replacement</button>`}</div>
       <div class="step"><h3 class="step__title"><span class="step__num">3</span>Swap references</h3>${usageHtml(a, rep)}</div>
     </div>`;
   $('drawer').hidden = false; $('scrim').hidden = false;
@@ -301,7 +309,7 @@ function settings() {
 function picker() {
   const ok = views().filter((v) => v.zone === 'green' && v.a.published && v.a.assetId !== openId);
   dialog('Choose replacement', `<p class="small muted">Valid, published assets. Inside Dynamic Content this will open the Amplience asset browser.</p>
-    <div class="pick">${ok.length ? ok.map((v) => `<button type="button" data-pick="${esc(v.a.assetId)}">${thumb(v.a, '')}${esc(v.a.name)}</button>`).join('') : '<p>No valid assets available.</p>'}</div>`,
+    <div class="pick">${ok.length ? ok.map((v) => `<button type="button" data-pick="${esc(v.a.assetId)}">${thumb(v.a, '', 300)}${esc(v.a.name)}</button>`).join('') : '<p>No valid assets available.</p>'}</div>`,
   `<button class="btn btn--ghost" type="button" data-act="cancel">Cancel</button>`);
 }
 
@@ -331,6 +339,10 @@ document.addEventListener('click', async (e) => {
       } catch (err) { closeDialog(); note(`Unpublish failed: ${err.message}`); }
       break;
     case 'pick': picker(); break;
+    case 'zoom':
+      dialog(esc(a.name), `<div class="zoom">${thumb(a, 'zoom__img', 1600)}</div><p class="small muted">${a.published ? 'Delivered through Dynamic Media.' : 'Not published: showing the DAM thumbnail.'}</p>`,
+        `<button class="btn btn--ghost" type="button" data-act="cancel">Close</button>`);
+      break;
     case 'swap': swapSelected(a); break;
     case 'publishItem': publishOne(a, t.dataset.item); break;
     case 'publishAll':
@@ -350,6 +362,12 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!$('dlgWrap').hidden) closeDialog(); else closeDrawer(); }
   if (e.key === 'Enter' && e.target.matches('tr[data-id]')) openDrawer(e.target.dataset.id);
 });
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img.tagName !== 'IMG') return;
+  if (img.dataset.fallback) { const f = img.dataset.fallback; delete img.dataset.fallback; img.src = f; }
+  else img.classList.add('broken');
+}, true);
 document.addEventListener('change', (e) => {
   const id = e.target.dataset?.usage;
   if (!id || !openId) return;
@@ -368,6 +386,7 @@ async function boot() {
       const { init } = await import('https://cdn.jsdelivr.net/npm/dc-extensions-sdk@2/+esm');
       const sdk = await Promise.race([init(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3000))]);
       hubId = sdk.hub?.id ?? sdk.hubId ?? hubId;
+      mediaEndpoint = sdk.params?.installation?.mediaEndpoint || mediaEndpoint || sdk.hub?.name || '';
       const p = sdk.params?.installation || {};
       if (p.key) key = p.key;
       if (!store.get('expiryCfg', null)) {
