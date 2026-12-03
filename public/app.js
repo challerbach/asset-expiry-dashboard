@@ -21,6 +21,7 @@ let key = qs.get('key') || '';
 let hubId = qs.get('hub') || '';
 let mediaEndpoint = qs.get('endpoint') || '';
 let assetTypes = (qs.get('types') || 'IMAGE,VIDEO').split(',');
+let sdk = null; // Dynamic Content extension SDK when embedded
 let rows = [], loadedAt = null, metaIssue = null, tab = 'action', zone = null, q = '', openId = null, busy = false;
 const replacements = store.get('expiryReplacements', {});
 const usage = {}; // assetId -> { loading, error, items, sel: Set, results: {}, busy }
@@ -243,7 +244,7 @@ function usageHtml(a, rep) {
     else if (r) res = `<div class="small"><span class="done">Saved as version ${r.version}.</span> ${r.publishable ? `<button class="btn btn--primary btn--sm" type="button" data-act="publishItem" data-item="${esc(i.id)}">Publish</button>` : `<span class="muted">${esc(r.note || '')}</span>`}</div>`;
     return `<label class="usage">
       <input type="checkbox" data-usage="${esc(i.id)}" ${u.sel.has(i.id) ? 'checked' : ''} ${r && !r.error ? 'disabled' : ''}>
-      <span class="usage__body"><span class="usage__label">${esc(i.label)}</span>
+      <span class="usage__body"><span class="usage__label">${esc(i.label)}${sdk?.applicationNavigator ? ` <button class="link-btn" type="button" data-act="openItem" data-item="${esc(i.id)}">Open</button>` : ''}</span>
         <span class="usage__meta"><span class="chip">${esc((i.schema || '').split('/').pop())}</span> <span class="chip ${stCls}">${st}</span> ${kinds}</span>${res}</span></label>`;
   }).join('');
   const pending = u.items.filter((i) => u.sel.has(i.id) && !(u.results[i.id] && !u.results[i.id].error));
@@ -306,7 +307,53 @@ function settings() {
     <p class="small muted">A later version suggests date fields from the hub's schemas automatically.</p>`,
   `<button class="btn btn--ghost" type="button" data-act="cancel">Cancel</button><button class="btn btn--primary" type="button" data-act="save">Save</button>`);
 }
+/* Rights check for a replacement: valid (green), published and the same media type. */
+function replacementProblem(cand, cur) {
+  if (!cand) return 'This asset is not in the dashboard (wrong type or not active).';
+  if (cand.assetId === cur.assetId) return 'That is the asset being replaced.';
+  if (isVideo(cand) !== isVideo(cur)) return `Choose ${isVideo(cur) ? 'a video' : 'an image'}, like the asset being replaced.`;
+  const v = classify(cand);
+  if (v.zone !== 'green') return v.zone === 'noschema' || v.zone === 'empty' || v.zone === 'unclear'
+    ? 'It has no readable usage rights date, so it cannot be used as a replacement.'
+    : `Its own usage rights ${v.zone === 'red' ? 'have expired' : `expire in ${v.days} days`}.`;
+  if (!cand.published) return 'It is not published, so it would not be delivered.';
+  return null;
+}
+
+function setReplacement(cand) {
+  replacements[openId] = cand.assetId; store.set('expiryReplacements', replacements);
+  note(`Replacement chosen for ${rows.find((r) => r.assetId === openId).name}: ${cand.name}`);
+  render();
+}
+
+/* Opens the native Amplience media browser through the extension connection. Officially the SDK offers
+   it to field and editor extensions only, so the dialog keeps a way back to the built-in list. */
+async function nativePicker() {
+  const cur = rows.find((r) => r.assetId === openId);
+  dialog('Choose replacement', `<p>The Amplience asset browser is opening. Pick a valid, published ${isVideo(cur) ? 'video' : 'image'}.</p>
+    <p class="small muted">If nothing opens, use the list of valid assets instead.</p>`,
+    `<button class="btn btn--ghost" type="button" data-act="listPicker">Use the list instead</button><button class="btn btn--ghost" type="button" data-act="cancel">Cancel</button>`);
+  let link;
+  try { link = await sdk.connection.request(isVideo(cur) ? 'media-video-get' : 'media-image-get', null, { timeout: false }); }
+  catch { return; } // closed without choosing, or not supported: the dialog stays with its fallback
+  if ($('dlgWrap').hidden) return; // the user moved on
+  const chosen = Array.isArray(link) ? link[0] : link;
+  const cand = rows.find((r) => r.assetId === chosen?.id) || null;
+  const problem = replacementProblem(cand, cur);
+  if (problem) {
+    dialog('Replacement not allowed', `<p><b>${esc(chosen?.name || 'This asset')}</b> cannot replace ${esc(cur.name)}.</p><p>${esc(problem)}</p>`,
+      `<button class="btn btn--ghost" type="button" data-act="listPicker">Use the list instead</button><button class="btn btn--primary" type="button" data-act="pick">Choose again</button>`);
+    return;
+  }
+  closeDialog(); setReplacement(cand);
+}
+
 function picker() {
+  if (sdk?.connection) { nativePicker(); return; }
+  listPicker();
+}
+
+function listPicker() {
   const cur = rows.find((r) => r.assetId === openId);
   const ok = views().filter((v) => v.zone === 'green' && v.a.published && v.a.assetId !== openId && isVideo(v.a) === isVideo(cur));
   dialog('Choose replacement', `<p class="small muted">Valid, published ${isVideo(cur) ? 'videos' : 'images'}. A later version opens the Amplience asset browser here.</p>
@@ -319,10 +366,7 @@ document.addEventListener('click', async (e) => {
   if (!t) { if (e.target.id === 'scrim') closeDrawer(); if (e.target.id === 'dlgWrap') closeDialog(); return; }
   if (t.dataset.zone) { zone = zone === t.dataset.zone ? null : t.dataset.zone; render(); return; }
   if (t.dataset.tab) { tab = t.dataset.tab; zone = null; render(); return; }
-  if (t.dataset.pick) {
-    replacements[openId] = t.dataset.pick; store.set('expiryReplacements', replacements); closeDialog();
-    note(`Replacement chosen for ${rows.find((r) => r.assetId === openId).name}`); render(); return;
-  }
+  if (t.dataset.pick) { closeDialog(); setReplacement(rows.find((r) => r.assetId === t.dataset.pick)); return; }
   if (t.dataset.id && !t.dataset.act) { openDrawer(t.dataset.id); return; }
   const a = rows.find((r) => r.assetId === openId);
   switch (t.dataset.act) {
@@ -340,6 +384,8 @@ document.addEventListener('click', async (e) => {
       } catch (err) { closeDialog(); note(`Unpublish failed: ${err.message}`); }
       break;
     case 'pick': picker(); break;
+    case 'listPicker': listPicker(); break;
+    case 'openItem': e.preventDefault(); sdk?.applicationNavigator?.openContentItem({ id: t.dataset.item }); break;
     case 'zoom':
       dialog(esc(a.name), `<div class="zoom">${isVideo(a) && a.published && mediaEndpoint
           ? `<video class="zoom__img" controls autoplay muted playsinline poster="${esc(dmUrl(a))}"><source src="${esc(dmBase(a))}/mp4_720p" type="video/mp4"><source src="${esc(dmBase(a))}/webm_720p" type="video/webm"></video>`
@@ -387,7 +433,7 @@ async function boot() {
   if (window.parent !== window) {
     try {
       const { init } = await import('https://cdn.jsdelivr.net/npm/dc-extensions-sdk@2/+esm');
-      const sdk = await Promise.race([init(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3000))]);
+      sdk = await Promise.race([init(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3000))]);
       hubId = sdk.hub?.id ?? sdk.hubId ?? hubId;
       mediaEndpoint = sdk.params?.installation?.mediaEndpoint || mediaEndpoint || sdk.hub?.name || '';
       if (Array.isArray(sdk.params?.installation?.assetTypes) && sdk.params.installation.assetTypes.length) assetTypes = sdk.params.installation.assetTypes;
