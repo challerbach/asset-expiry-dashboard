@@ -73,12 +73,21 @@ function nextStep(v) {
   return { text: '', cls: '' };
 }
 /* Preview: Dynamic Media for published assets (sharp, any size), DAM thumbnail as fallback. */
-const dmUrl = (a, w) => (mediaEndpoint && a.published ? `https://cdn.media.amplience.net/i/${encodeURIComponent(mediaEndpoint)}/${encodeURIComponent(a.name)}?w=${w}&fmt=auto&qlt=80` : '');
+const DM = 'https://cdn.media.amplience.net';
+const isVideo = (a) => a.type === 'VIDEO' || /^video\//.test(a.mimeType || '');
+const dmBase = (a) => `${DM}/${isVideo(a) ? 'v' : 'i'}/${encodeURIComponent(mediaEndpoint)}/${encodeURIComponent(a.name)}`;
+// Images: resized through Dynamic Media. Videos: the poster frame Dynamic Media generated.
+const dmUrl = (a, w) => {
+  if (!mediaEndpoint || !a.published) return '';
+  if (isVideo(a)) return `${dmBase(a)}/thumbs/${a.thumbFile ? encodeURIComponent(a.thumbFile) : 'frame_0000'}`;
+  return `${dmBase(a)}?w=${w}&fmt=auto&qlt=80`;
+};
 function thumb(a, cls, w = 120) {
   const src = dmUrl(a, w) || a.thumbUrl;
   if (!src) return `<span class="${cls} noimg"></span>`;
   const fb = a.thumbUrl && src !== a.thumbUrl ? ` data-fallback="${esc(a.thumbUrl)}"` : '';
-  return `<img class="${cls}" src="${esc(src)}"${fb} alt="" loading="lazy">`;
+  const img = `<img class="${cls}" src="${esc(src)}"${fb} alt="" loading="lazy">`;
+  return isVideo(a) ? `<span class="vid">${img}<span class="vid__play" aria-label="Video">▶</span></span>` : img;
 }
 
 async function api(path, opt = {}) {
@@ -129,7 +138,7 @@ function render() {
   $('rows').innerHTML = !loadedAt ? '<tr><td colspan="6" class="empty">Loading assets…</td></tr>' : list.length ? list.map((v) => {
     const s = nextStep(v);
     return `<tr class="row--click" data-id="${esc(v.a.assetId)}" tabindex="0">
-      <td><div class="asset">${thumb(v.a, 'thumb', 96)}<span class="asset__name">${esc(v.a.name)}</span></div></td>
+      <td><div class="asset">${thumb(v.a, 'thumb', 96)}<span class="asset__name">${esc(v.a.name)}</span>${isVideo(v.a) ? ' <span class="chip">Video</span>' : ''}</div></td>
       <td class="num">${v.date ? fmtDate(v.date) : `<span class="muted">${esc(v.a.expiryRaw || '–')}</span>`}</td>
       <td class="num">${v.days ?? ''}</td>
       <td><span class="badge ${ZONE[v.zone].cls}">${esc(zLabel(v.zone))}</span></td>
@@ -307,8 +316,9 @@ function settings() {
   `<button class="btn btn--ghost" type="button" data-act="cancel">Cancel</button><button class="btn btn--primary" type="button" data-act="save">Save</button>`);
 }
 function picker() {
-  const ok = views().filter((v) => v.zone === 'green' && v.a.published && v.a.assetId !== openId);
-  dialog('Choose replacement', `<p class="small muted">Valid, published assets. Inside Dynamic Content this will open the Amplience asset browser.</p>
+  const cur = rows.find((r) => r.assetId === openId);
+  const ok = views().filter((v) => v.zone === 'green' && v.a.published && v.a.assetId !== openId && isVideo(v.a) === isVideo(cur));
+  dialog('Choose replacement', `<p class="small muted">Valid, published ${isVideo(cur) ? 'videos' : 'images'}. A later version opens the Amplience asset browser here.</p>
     <div class="pick">${ok.length ? ok.map((v) => `<button type="button" data-pick="${esc(v.a.assetId)}">${thumb(v.a, '', 300)}${esc(v.a.name)}</button>`).join('') : '<p>No valid assets available.</p>'}</div>`,
   `<button class="btn btn--ghost" type="button" data-act="cancel">Cancel</button>`);
 }
@@ -340,7 +350,9 @@ document.addEventListener('click', async (e) => {
       break;
     case 'pick': picker(); break;
     case 'zoom':
-      dialog(esc(a.name), `<div class="zoom">${thumb(a, 'zoom__img', 1600)}</div><p class="small muted">${a.published ? 'Delivered through Dynamic Media.' : 'Not published: showing the DAM thumbnail.'}</p>`,
+      dialog(esc(a.name), `<div class="zoom">${isVideo(a) && a.published && mediaEndpoint
+          ? `<video class="zoom__img" controls autoplay muted playsinline poster="${esc(dmUrl(a))}"><source src="${esc(dmBase(a))}/mp4_720p" type="video/mp4"><source src="${esc(dmBase(a))}/webm_720p" type="video/webm"></video>`
+          : thumb(a, 'zoom__img', 1600)}</div><p class="small muted">${a.published ? 'Delivered through Dynamic Media.' : 'Not published: showing the DAM thumbnail if there is one.'}</p>`,
         `<button class="btn btn--ghost" type="button" data-act="cancel">Close</button>`);
       break;
     case 'swap': swapSelected(a); break;

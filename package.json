@@ -18,6 +18,7 @@
     "register-extension": "node scripts/register-extension.mjs",
     "deploy": "npx vercel --prod",
     "check-deployment": "node scripts/check-deployment.mjs",
-    "find-usages": "node scripts/find-usages.mjs"
+    "find-usages": "node scripts/find-usages.mjs",
+    "check-preview": "node scripts/check-preview.mjs"
   }
 }

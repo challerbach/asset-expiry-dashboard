@@ -27,7 +27,7 @@ export default async function handler(req, res) {
       metadataErrors: failed.length, metadataErrorSample: failed[0]?.metadataError || null, loadedAt: new Date().toISOString(), ms: Date.now() - t0,
       assets: assets.map((a) => ({
         id: a.id, assetId: a.assetId, name: a.name, label: a.label, published: a.published,
-        thumbUrl: a.thumbUrl, folderId: a.folderId, repositoryId: a.assetRepositoryId, type: a.type,
+        thumbUrl: a.thumbUrl, thumbFile: a.thumbFile, mimeType: a.mimeType, folderId: a.folderId, repositoryId: a.assetRepositoryId, type: a.type,
         expiryRaw: a.expiryRaw, hasSchema: a.hasSchema, metadataError: a.metadataError
       }))
     };

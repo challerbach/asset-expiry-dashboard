@@ -152,6 +152,12 @@ img.broken{visibility:hidden}
 .zoom__img{max-width:100%;max-height:70vh;object-fit:contain}
 .dlg:has(.zoom){width:min(1000px,100%)}
 
+/* Video marker on previews */
+.vid{position:relative;display:inline-block;line-height:0}
+.preview-btn .vid,.swap .vid,.pick .vid{display:block}
+.vid__play{position:absolute;inset:0;margin:auto;width:22px;height:22px;border-radius:50%;background:rgba(0,44,66,.7);color:#fff;font-size:10px;line-height:22px;text-align:center;padding-left:2px;pointer-events:none}
+.preview-btn .vid__play,.zoom .vid__play{width:44px;height:44px;line-height:44px;font-size:18px}
+
 /* Usage list (stage 3) */
 .usages{display:flex;flex-direction:column;border:1px solid var(--border-soft);border-radius:var(--radius-sm);background:var(--surface-raised);margin-bottom:10px}
 .usage{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-bottom:1px solid var(--border-soft);cursor:pointer}
