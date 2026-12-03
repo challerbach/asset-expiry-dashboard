@@ -21,8 +21,10 @@ export default async function handler(req, res) {
   try {
     const t0 = Date.now();
     const { total, assets } = await fetchAssetsWithField(await getToken(creds), { schema, field, damBase: damBase() });
+    const failed = assets.filter((a) => a.metadataError);
     const data = {
-      hub, schema, field, total, loadedAt: new Date().toISOString(), ms: Date.now() - t0,
+      hub, schema, field, total,
+      metadataErrors: failed.length, metadataErrorSample: failed[0]?.metadataError || null, loadedAt: new Date().toISOString(), ms: Date.now() - t0,
       assets: assets.map((a) => ({
         id: a.id, assetId: a.assetId, name: a.name, label: a.label, published: a.published,
         thumbUrl: a.thumbUrl, folderId: a.folderId, repositoryId: a.assetRepositoryId, type: a.type,
