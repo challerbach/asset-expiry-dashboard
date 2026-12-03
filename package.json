@@ -16,6 +16,7 @@
     "seed-demo": "node scripts/seed-demo.mjs",
     "dev": "node scripts/dev-server.mjs",
     "register-extension": "node scripts/register-extension.mjs",
-    "deploy": "npx vercel --prod"
+    "deploy": "npx vercel --prod",
+    "check-deployment": "node scripts/check-deployment.mjs"
   }
 }

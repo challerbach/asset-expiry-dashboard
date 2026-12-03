@@ -20,10 +20,10 @@ export default async function handler(req, res) {
   if (hit && Date.now() - hit.at < TTL && !url.searchParams.has('fresh')) return send(res, 200, { ...hit.data, cached: true });
   try {
     const t0 = Date.now();
-    const { total, assets } = await fetchAssetsWithField(await getToken(creds), { schema, field, damBase: damBase() });
+    const { total, assets, source, restErrorSample } = await fetchAssetsWithField(await getToken(creds), { schema, field, damBase: damBase() });
     const failed = assets.filter((a) => a.metadataError);
     const data = {
-      hub, schema, field, total,
+      hub, schema, field, total, metadataSource: source, restErrorSample,
       metadataErrors: failed.length, metadataErrorSample: failed[0]?.metadataError || null, loadedAt: new Date().toISOString(), ms: Date.now() - t0,
       assets: assets.map((a) => ({
         id: a.id, assetId: a.assetId, name: a.name, label: a.label, published: a.published,
