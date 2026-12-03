@@ -3,7 +3,7 @@
 Dynamic Content dashboard extension that shows which Amplience DAM assets lose their usage rights soon.
 The expiry date comes from a field in the hub's own metadata schema, mapped per hub.
 Expired and expiring assets get a staged take-down: unpublish, choose a replacement, and
-(stage 3, not built yet) swap the references in content items.
+swap the references in the content items that use the asset.
 
 ## Structure
 
@@ -12,6 +12,10 @@ Expired and expiring assets get a staged take-down: unpublish, choose a replacem
 | `public/` | Extension UI (`index.html`, `styles.css`, `app.js`, IBM Plex fonts) |
 | `api/assets.js` | GET: all active assets with the raw value of the expiry field (60 s cache) |
 | `api/unpublish.js` | POST `{ id }`: unpublish an asset |
+| `api/usages.js` | GET `?assetId&name`: content items that reference the asset |
+| `api/swap.js` | POST `{ itemId, expectedVersion, from, to }`: save a new version with references swapped |
+| `api/publish.js` | POST `{ itemId }`: publish a content item |
+| `lib/usage.mjs` | Find and swap references (image links and image URLs) |
 | `lib/amplience.mjs` | Auth, GraphQL asset search, metadata through the DAM REST API, unpublish |
 | `lib/expiry.mjs` | Date parser and zone rules |
 | `scripts/` | Diagnostics and demo data, see below |
@@ -30,6 +34,8 @@ npm run dev            # http://localhost:3000
 | `npm run list-expiry` | Zones in the console |
 | `npm run set-expiry -- "<name>" YYYY-MM-DD [--apply]` | Set the expiry date on one asset |
 | `npm run seed-demo [-- --apply]` | Spread demo dates across assets without the rights schema |
+| `npm run find-usages -- "<name>"` | List the content items that use an asset (read only) |
+| `npm run check-deployment` | Call the live API like the extension and summarise the answer |
 | `npm run check-api`, `probe`, `probe-meta` | API exploration |
 
 ## Deploy to Vercel
@@ -63,6 +69,15 @@ For direct testing outside Dynamic Content: `https://asset-expiry-dashboard.verc
 | Within 30 days | up to `upcomingDays` days |
 | Valid | later |
 | Needs metadata | schema missing, field empty or date not readable |
+
+## Swapping references
+
+- Usages are found with a content search for the asset name, then verified in each item's body.
+- Amplience image links: `id` and `name` change; crop, focal point and endpoint stay.
+- Image URLs (for example `images.example.com/.../<name>`): only the file name changes, the host stays.
+  The replacement must exist on that image server. Unpublishing in Amplience does not affect such URLs.
+- Swapping saves a new version (with a version check). Publishing needs a separate click and is only offered
+  when the item had no other unpublished changes before.
 
 ## Known limits
 

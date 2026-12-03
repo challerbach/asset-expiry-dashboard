@@ -19,8 +19,9 @@ const cfg = Object.assign({ schema: 'hbrightsv1', field: '07rightsexpiry', soon:
 const qs = new URLSearchParams(location.search);
 let key = qs.get('key') || '';
 let hubId = qs.get('hub') || '';
-let rows = [], loadedAt = null, tab = 'action', zone = null, q = '', openId = null, busy = false;
+let rows = [], loadedAt = null, metaIssue = null, tab = 'action', zone = null, q = '', openId = null, busy = false;
 const replacements = store.get('expiryReplacements', {});
+const usage = {}; // assetId -> { loading, error, items, sel: Set, results: {}, busy }
 const log = [];
 
 /* Classification (same rules as lib/expiry.mjs) */
@@ -85,6 +86,7 @@ async function load(fresh) {
   try {
     const d = await api(`/api/assets?schema=${encodeURIComponent(cfg.schema)}&field=${encodeURIComponent(cfg.field)}${fresh ? '&fresh=1' : ''}`);
     rows = d.assets; loadedAt = new Date(d.loadedAt);
+    metaIssue = d.metadataErrors ? `Metadata could not be read for ${d.metadataErrors} of ${d.total} assets (${d.metadataErrorSample}). They are listed under Needs metadata.` : null;
     $('meta').textContent = `${d.total} assets · as of ${fmtTime(loadedAt)}`;
     render();
   } catch (e) {
@@ -101,6 +103,7 @@ function render() {
   $('banner').innerHTML = !loadedAt ? '' : live
     ? `<div class="banner banner--warn"><b>${live} expired ${live === 1 ? 'asset is' : 'assets are'} still published.</b> Unpublish or replace ${live === 1 ? 'it' : 'them'} first. ${n('orange')} more expire within ${cfg.soon} days.</div>`
     : `<div class="banner banner--info">No expired asset is published. ${n('orange')} expire within ${cfg.soon} days.</div>`;
+  if (metaIssue) $('banner').innerHTML += `<div class="banner banner--error">${esc(metaIssue)}</div>`;
 
   const hint = { red: `${live} still published`, orange: 'Prepare replacements', yellow: 'Plan ahead', green: `Beyond ${cfg.upcoming} days`, care: 'No readable expiry date' };
   $('stats').innerHTML = ['red', 'orange', 'yellow', 'green', 'care'].map((z) => `
@@ -183,13 +186,91 @@ function openDrawer(id) {
         <dt>Asset ID</dt><dd><code>${esc(a.assetId)}</code></dd>
       </dl>
       <div class="step"><h3 class="step__title"><span class="step__num">1</span>Unpublish</h3>
-        ${a.published ? `<p>Removes the asset from delivery. Takes effect once the CDN cache expires.</p><button class="btn btn--danger btn--sm" type="button" data-act="unpub">Unpublish asset</button>` : `<p class="done">Not published</p>`}</div>
+        ${a.published ? `<p>Removes the asset from delivery. Takes effect once the CDN cache expires.</p><button class="btn btn--danger btn--sm" type="button" data-act="unpub">Unpublish asset</button>` : `<p class="done">Not published</p>`}
+        ${externalWarning(a)}</div>
       <div class="step"><h3 class="step__title"><span class="step__num">2</span>Choose replacement</h3>
         ${rep ? `<p class="done">Replacement: ${esc(rep.name)}</p><button class="btn btn--ghost btn--sm" type="button" data-act="pick">Choose another</button>` : `<p>Pick a valid, published asset from this hub.</p><button class="btn btn--primary btn--sm" type="button" data-act="pick">Choose replacement</button>`}</div>
-      <div class="step step--later"><h3 class="step__title"><span class="step__num">3</span>Swap references</h3><p>Coming in stage 3: find the content items that use this asset and point them to the replacement.</p></div>
+      <div class="step"><h3 class="step__title"><span class="step__num">3</span>Swap references</h3>${usageHtml(a, rep)}</div>
     </div>`;
   $('drawer').hidden = false; $('scrim').hidden = false;
+  if (!usage[id]) loadUsages(a);
 }
+
+const STATUS = { LATEST: ['Published', 'chip--live'], EARLY: ['Unpublished changes', 'chip--alert'], NONE: ['Never published', 'chip--off'], UNPUBLISHED: ['Unpublished', 'chip--off'] };
+const isExternal = (r) => r.kind === 'url' && !/amplience\.net$/i.test(r.host || '');
+
+async function loadUsages(a) {
+  const u = (usage[a.assetId] = { loading: true, items: [], sel: new Set(), results: {} });
+  try {
+    const d = await api(`/api/usages?assetId=${encodeURIComponent(a.assetId)}&name=${encodeURIComponent(a.name)}`);
+    u.items = d.items; d.items.forEach((i) => u.sel.add(i.id));
+  } catch (e) { u.error = e.message; }
+  u.loading = false;
+  if (openId === a.assetId) openDrawer(a.assetId);
+}
+
+function externalWarning(a) {
+  const u = usage[a.assetId];
+  if (!u || u.loading) return '';
+  const hosts = [...new Set(u.items.flatMap((i) => i.refs.filter(isExternal).map((r) => r.host)))];
+  const n = u.items.filter((i) => i.refs.some(isExternal)).length;
+  return n ? `<div class="banner banner--warn" style="margin:10px 0 0">${n} content ${n === 1 ? 'item loads' : 'items load'} this image from ${esc(hosts.join(', '))}. Unpublishing in Amplience does not remove it there; swap the references (step 3).</div>` : '';
+}
+
+function usageHtml(a, rep) {
+  const u = usage[a.assetId];
+  if (!u || u.loading) return '<p>Looking for content items that use this asset…</p>';
+  if (u.error) return `<div class="banner banner--error">Usage could not be loaded: ${esc(u.error)}</div>`;
+  if (!u.items.length) return '<p>No active content item in this hub uses this asset.</p>';
+  const rows = u.items.map((i) => {
+    const r = u.results[i.id];
+    const [st, stCls] = STATUS[i.publishingStatus] || [i.publishingStatus || 'Unknown', 'chip--off'];
+    const kinds = Object.entries(i.refs.reduce((m, x) => { const k = x.kind === 'image-link' ? 'Amplience image' : `URL ${x.host}`; m[k] = (m[k] || 0) + 1; return m; }, {}))
+      .map(([k, c]) => `<span class="chip">${esc(k)}${c > 1 ? ` ×${c}` : ''}</span>`).join(' ');
+    let res = '';
+    if (r?.error) res = `<div class="small t-error" style="color:var(--error)">${esc(r.error)}</div>`;
+    else if (r?.published) res = `<div class="small done">Swapped and published</div>`;
+    else if (r) res = `<div class="small"><span class="done">Saved as version ${r.version}.</span> ${r.publishable ? `<button class="btn btn--primary btn--sm" type="button" data-act="publishItem" data-item="${esc(i.id)}">Publish</button>` : `<span class="muted">${esc(r.note || '')}</span>`}</div>`;
+    return `<label class="usage">
+      <input type="checkbox" data-usage="${esc(i.id)}" ${u.sel.has(i.id) ? 'checked' : ''} ${r && !r.error ? 'disabled' : ''}>
+      <span class="usage__body"><span class="usage__label">${esc(i.label)}</span>
+        <span class="usage__meta"><span class="chip">${esc((i.schema || '').split('/').pop())}</span> <span class="chip ${stCls}">${st}</span> ${kinds}</span>${res}</span></label>`;
+  }).join('');
+  const ext = [...new Set(u.items.flatMap((i) => i.refs.filter(isExternal).map((x) => x.host)))];
+  const pending = u.items.filter((i) => u.sel.has(i.id) && !(u.results[i.id] && !u.results[i.id].error));
+  const toPublish = u.items.filter((i) => u.results[i.id]?.publishable && !u.results[i.id]?.published);
+  return `<p>${u.items.length} content ${u.items.length === 1 ? 'item uses' : 'items use'} this asset.${rep ? ` References will point to <b>${esc(rep.name)}</b>.` : ''}</p>
+    ${ext.length && rep ? `<div class="banner banner--warn" style="margin:0 0 10px">For URLs on ${esc(ext.join(', '))} only the file name changes. ${esc(rep.name)} must also exist there.</div>` : ''}
+    <div class="usages">${rows}</div>
+    <div class="usage-actions">
+      ${rep ? `<button class="btn btn--primary btn--sm" type="button" data-act="swap" ${pending.length && !u.busy ? '' : 'disabled'}>${u.busy ? 'Working…' : `Swap in ${pending.length} selected`}</button>` : '<span class="small muted">Choose a replacement first (step 2).</span>'}
+      ${toPublish.length > 1 ? `<button class="btn btn--ghost btn--sm" type="button" data-act="publishAll">Publish all ${toPublish.length}</button>` : ''}
+    </div>
+    <p class="small muted" style="margin-top:8px">Swapping saves a new version. Items are only published when you click Publish; items with other unpublished changes are left for review in Dynamic Content.</p>`;
+}
+
+async function swapSelected(a) {
+  const u = usage[a.assetId];
+  const rep = rows.find((r) => r.assetId === replacements[a.assetId]);
+  if (!u || !rep) return;
+  u.busy = true; openDrawer(a.assetId);
+  for (const i of u.items.filter((x) => u.sel.has(x.id) && !(u.results[x.id] && !u.results[x.id].error))) {
+    try {
+      u.results[i.id] = await api('/api/swap', { method: 'POST', body: JSON.stringify({ itemId: i.id, expectedVersion: i.version, from: { assetId: a.assetId, name: a.name }, to: { assetId: rep.assetId, name: rep.name } }) });
+      note(`${i.label}: references swapped (version ${u.results[i.id].version})`);
+    } catch (e) { u.results[i.id] = { error: e.message }; note(`${i.label}: swap failed`); }
+    openDrawer(a.assetId);
+  }
+  u.busy = false; openDrawer(a.assetId);
+}
+
+async function publishOne(a, itemId) {
+  const u = usage[a.assetId]; const i = u.items.find((x) => x.id === itemId);
+  try { await api('/api/publish', { method: 'POST', body: JSON.stringify({ itemId }) }); u.results[itemId].published = true; note(`${i.label} published`); }
+  catch (e) { u.results[itemId].error = `Publish failed: ${e.message}`; }
+  openDrawer(a.assetId);
+}
+
 function closeDrawer() { $('drawer').hidden = true; $('scrim').hidden = true; openId = null; }
 
 function dialog(title, body, actions) {
@@ -250,6 +331,11 @@ document.addEventListener('click', async (e) => {
       } catch (err) { closeDialog(); note(`Unpublish failed: ${err.message}`); }
       break;
     case 'pick': picker(); break;
+    case 'swap': swapSelected(a); break;
+    case 'publishItem': publishOne(a, t.dataset.item); break;
+    case 'publishAll':
+      for (const i of usage[a.assetId].items.filter((x) => usage[a.assetId].results[x.id]?.publishable && !usage[a.assetId].results[x.id]?.published)) await publishOne(a, i.id);
+      break;
     case 'save': {
       const changed = cfg.schema !== $('cs').value.trim() || cfg.field !== $('cf').value.trim();
       cfg.schema = $('cs').value.trim(); cfg.field = $('cf').value.trim();
@@ -263,6 +349,13 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!$('dlgWrap').hidden) closeDialog(); else closeDrawer(); }
   if (e.key === 'Enter' && e.target.matches('tr[data-id]')) openDrawer(e.target.dataset.id);
+});
+document.addEventListener('change', (e) => {
+  const id = e.target.dataset?.usage;
+  if (!id || !openId) return;
+  const u = usage[openId];
+  if (e.target.checked) u.sel.add(id); else u.sel.delete(id);
+  openDrawer(openId);
 });
 $('cfgBtn').onclick = settings;
 $('refBtn').onclick = () => load(true);
