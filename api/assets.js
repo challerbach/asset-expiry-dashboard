@@ -1,7 +1,7 @@
 // GET /api/assets?schema=hbrightsv1&field=07rightsexpiry[&fresh=1]   (header x-hub-id, x-extension-key)
 // Returns all active assets with the raw value of the mapped expiry field.
 // The traffic light is computed in the frontend, so thresholds change without a new request.
-import { send, authorized, damBase, hubOf, credentialsFor } from '../lib/http.mjs';
+import { send, authProblem, authorized, damBase, hubOf, credentialsFor } from '../lib/http.mjs';
 import { getToken, fetchAssetsWithField } from '../lib/amplience.mjs';
 
 const cache = new Map();
@@ -9,7 +9,7 @@ const TTL = 60_000;
 
 export default async function handler(req, res) {
   const hub = hubOf(req);
-  if (!authorized(req, hub)) return send(res, 401, { error: 'Not authorised for this hub' });
+  if (!authorized(req, hub)) return send(res, 401, { error: authProblem(req, hub) });
   const creds = credentialsFor(hub);
   if (!creds) return send(res, 403, { error: `No credentials configured for hub ${hub || '(none)'}` });
   const url = new URL(req.url, 'http://x');

@@ -1,11 +1,11 @@
 // POST /api/unpublish  { "id": "<GraphQL asset ID>" }   (header x-hub-id, x-extension-key)
-import { send, readJson, authorized, hubOf, credentialsFor } from '../lib/http.mjs';
+import { send, authProblem, readJson, authorized, hubOf, credentialsFor } from '../lib/http.mjs';
 import { getToken, unpublishAsset } from '../lib/amplience.mjs';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
   const hub = hubOf(req);
-  if (!authorized(req, hub)) return send(res, 401, { error: 'Not authorised for this hub' });
+  if (!authorized(req, hub)) return send(res, 401, { error: authProblem(req, hub) });
   const creds = credentialsFor(hub);
   if (!creds) return send(res, 403, { error: `No credentials configured for hub ${hub || '(none)'}` });
   try {
