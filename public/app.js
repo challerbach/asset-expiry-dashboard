@@ -16,7 +16,9 @@ const store = {
 
 /* Configuration: mapping per hub. Installation parameters win, then local settings, then defaults. */
 const cfg = Object.assign({ schema: 'hbrightsv1', field: '07rightsexpiry', soon: 7, upcoming: 30 }, store.get('expiryCfg', {}));
-let key = new URLSearchParams(location.search).get('key') || '';
+const qs = new URLSearchParams(location.search);
+let key = qs.get('key') || '';
+let hubId = qs.get('hub') || '';
 let rows = [], loadedAt = null, tab = 'action', zone = null, q = '', openId = null, busy = false;
 const replacements = store.get('expiryReplacements', {});
 const log = [];
@@ -71,7 +73,7 @@ function nextStep(v) {
 const thumb = (a, cls) => (a.thumbUrl ? `<img class="${cls}" src="${esc(a.thumbUrl)}" alt="" loading="lazy">` : `<span class="${cls}"></span>`);
 
 async function api(path, opt = {}) {
-  const r = await fetch(path, { ...opt, headers: { 'Content-Type': 'application/json', ...(key ? { 'x-extension-key': key } : {}), ...(opt.headers || {}) } });
+  const r = await fetch(path, { ...opt, headers: { 'Content-Type': 'application/json', ...(key ? { 'x-extension-key': key } : {}), ...(hubId ? { 'x-hub-id': hubId } : {}), ...(opt.headers || {}) } });
   const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
@@ -87,7 +89,7 @@ async function load(fresh) {
     render();
   } catch (e) {
     $('banner').innerHTML = `<div class="banner banner--error"><b>Assets could not be loaded.</b> ${esc(e.message)}</div>`;
-    $('rows').innerHTML = ''; $('meta').textContent = 'Not loaded';
+    $('rows').innerHTML = '<tr><td colspan="6" class="empty">No data loaded.</td></tr>'; $('meta').textContent = 'Not loaded';
   } finally { busy = false; $('refBtn').disabled = false; }
 }
 
@@ -96,7 +98,7 @@ function render() {
   const n = (z) => all.filter((v) => inZone(v, z)).length;
   const live = all.filter((v) => v.zone === 'red' && v.a.published).length;
 
-  $('banner').innerHTML = live
+  $('banner').innerHTML = !loadedAt ? '' : live
     ? `<div class="banner banner--warn"><b>${live} expired ${live === 1 ? 'asset is' : 'assets are'} still published.</b> Unpublish or replace ${live === 1 ? 'it' : 'them'} first. ${n('orange')} more expire within ${cfg.soon} days.</div>`
     : `<div class="banner banner--info">No expired asset is published. ${n('orange')} expire within ${cfg.soon} days.</div>`;
 
@@ -113,7 +115,7 @@ function render() {
   const list = all.filter((v) => test(v) && (!q || v.a.name.toLowerCase().includes(q)))
     .sort((x, y) => (x.days ?? 1e9) - (y.days ?? 1e9) || x.a.name.localeCompare(y.a.name));
 
-  $('rows').innerHTML = list.length ? list.map((v) => {
+  $('rows').innerHTML = !loadedAt ? '<tr><td colspan="6" class="empty">Loading assets…</td></tr>' : list.length ? list.map((v) => {
     const s = nextStep(v);
     return `<tr class="row--click" data-id="${esc(v.a.assetId)}" tabindex="0">
       <td><div class="asset">${thumb(v.a, 'thumb')}<span class="asset__name">${esc(v.a.name)}</span></div></td>
@@ -151,7 +153,12 @@ function draw() {
   const tx = x(0) + cw / 2;
   out += `<line x1="${tx}" x2="${tx}" y1="${mt - 8}" y2="${H - mb}" stroke="var(--ocean)" stroke-width="1.5"/><text x="${tx + 5}" y="${mt - 2}" style="fill:var(--ocean);font-weight:600">Today</text>`;
   const step = W < 520 ? 30 : 15;
-  for (let d = lo; d <= hi; d += step) if (d) out += `<text x="${x(d) + cw / 2}" y="${H - 6}" text-anchor="middle">${d > 0 ? '+' : ''}${d}</text>`;
+  for (let d = lo; d <= hi; d += step) {
+    if (!d) continue;
+    const anchor = d === lo ? 'start' : d + step > hi ? 'end' : 'middle';
+    const tx2 = anchor === 'start' ? x(d) : anchor === 'end' ? x(d) + cw : x(d) + cw / 2;
+    out += `<text x="${tx2}" y="${H - 6}" text-anchor="${anchor}">${d > 0 ? '+' : ''}${d}</text>`;
+  }
   svg.innerHTML = out;
 }
 const resizeObserver = new ResizeObserver(draw);
@@ -267,6 +274,7 @@ async function boot() {
     try {
       const { init } = await import('https://cdn.jsdelivr.net/npm/dc-extensions-sdk@2/+esm');
       const sdk = await Promise.race([init(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3000))]);
+      hubId = sdk.hub?.id ?? sdk.hubId ?? hubId;
       const p = sdk.params?.installation || {};
       if (p.key) key = p.key;
       if (!store.get('expiryCfg', null)) {
@@ -277,6 +285,7 @@ async function boot() {
       }
     } catch (e) { console.warn('Dynamic Content SDK not available', e); }
   }
+  render();
   load(false);
 }
 boot();

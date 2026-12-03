@@ -34,10 +34,25 @@ npm run dev            # http://localhost:3000
 
 ## Deploy to Vercel
 
-1. Connect the repository to Vercel (no framework, output `public`, functions in `api/`).
-2. Set environment variables: `AMPLIENCE_PAT`, `EXPIRY_SCHEMA`, `EXPIRY_FIELD`, `EXTENSION_KEY`.
-3. Register a dashboard extension in Dynamic Content with the Vercel URL and installation parameters
-   `{ "key": "<EXTENSION_KEY>", "schema": "hbrightsv1", "field": "07rightsexpiry", "soonDays": 7, "upcomingDays": 30 }`.
+One deployment serves every hub. Credentials and the extension key are stored per hub,
+with the Dynamic Content hub ID as suffix:
+
+| Variable | Value |
+|---|---|
+| `AMPLIENCE_PAT_<hubId>` | Personal access token for that hub (or `AMPLIENCE_CLIENT_ID_<hubId>` and `AMPLIENCE_CLIENT_SECRET_<hubId>`) |
+| `EXTENSION_KEY_<hubId>` | Random key, the same value as `key` in the hub's installation parameters |
+
+A key only opens its own hub. Unsuffixed `AMPLIENCE_PAT` / `EXTENSION_KEY` apply only to the hub in `DC_HUB_ID`.
+
+### Add a hub
+
+1. Create a key: `node -e "console.log(require('crypto').randomBytes(16).toString('hex'))"`.
+2. Add `AMPLIENCE_PAT_<hubId>` and `EXTENSION_KEY_<hubId>` in Vercel, then redeploy.
+3. Set `DC_HUB_ID` and `EXTENSION_KEY_<hubId>` in your local `.env` and run
+   `npm run register-extension -- https://asset-expiry-dashboard.vercel.app --apply`.
+   Installation parameters: `{ "key": "<EXTENSION_KEY>", "schema": "<schema>", "field": "<field>", "soonDays": 7, "upcomingDays": 30 }`.
+
+For direct testing outside Dynamic Content: `https://asset-expiry-dashboard.vercel.app/?hub=<hubId>&key=<key>`.
 
 ## Zones
 

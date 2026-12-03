@@ -17,10 +17,11 @@ const apply = args.includes('--apply');
 const url = args.find((a) => /^https?:\/\//.test(a));
 if (!url) { console.error('Usage: npm run register-extension -- https://<your-app>.vercel.app [--apply]'); process.exit(1); }
 if (!env.DC_HUB_ID) { console.error('DC_HUB_ID missing in .env'); process.exit(1); }
-if (!env.EXTENSION_KEY) console.warn('Warning: EXTENSION_KEY is empty, the API functions will be unprotected.');
+const hubKey = env[`EXTENSION_KEY_${env.DC_HUB_ID}`] || env.EXTENSION_KEY;
+if (!hubKey) { console.error(`Set EXTENSION_KEY_${env.DC_HUB_ID} (or EXTENSION_KEY) in .env first.`); process.exit(1); }
 
 const params = {
-  key: env.EXTENSION_KEY || undefined,
+  key: hubKey,
   schema: env.EXPIRY_SCHEMA || 'hbrightsv1',
   field: env.EXPIRY_FIELD || '07rightsexpiry',
   soonDays: 7,
@@ -40,8 +41,9 @@ const token = await getToken(env);
 const list = (await dc(token, 'GET', `/hubs/${env.DC_HUB_ID}/extensions?size=100`))._embedded?.extensions ?? [];
 const current = list.find((e) => e.name === EXTENSION.name) ?? list.find((e) => e.category === 'DASHBOARD' && e.url === url);
 const wanted = { url, category: 'DASHBOARD', parameters: JSON.stringify(params), settings: JSON.stringify(SETTINGS) };
-const shown = { ...params, key: params.key ? '***' : undefined };
+const shown = { ...params, key: '***' };
 
+console.log(`Vercel needs for this hub: AMPLIENCE_PAT_${env.DC_HUB_ID} and EXTENSION_KEY_${env.DC_HUB_ID} (same value as below).\n`);
 console.log(`Hub: ${env.DC_HUB_ID}\nURL: ${url}\nInstallation parameters: ${JSON.stringify(shown)}`);
 if (!current) {
   console.log(`\nNot registered yet. Will create dashboard extension "${EXTENSION.label}".`);
