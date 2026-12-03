@@ -1,0 +1,283 @@
+/*
+ * Asset Expiry dashboard extension.
+ * Reads assets through /api/assets, classifies them by the mapped expiry field and offers
+ * a staged take-down: unpublish, choose a replacement, swap references (stage 3, not built yet).
+ */
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const fmtDate = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtTime = (d) => `${fmtDate(d)}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } }
+};
+
+/* Configuration: mapping per hub. Installation parameters win, then local settings, then defaults. */
+const cfg = Object.assign({ schema: 'hbrightsv1', field: '07rightsexpiry', soon: 7, upcoming: 30 }, store.get('expiryCfg', {}));
+let key = new URLSearchParams(location.search).get('key') || '';
+let rows = [], loadedAt = null, tab = 'action', zone = null, q = '', openId = null, busy = false;
+const replacements = store.get('expiryReplacements', {});
+const log = [];
+
+/* Classification (same rules as lib/expiry.mjs) */
+function parseExpiry(raw) {
+  if (raw == null || raw === '') return null;
+  if (typeof raw === 'number') { const d = new Date(raw); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+  const s = String(raw).trim(); let m;
+  if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) return new Date(+m[1], m[2] - 1, +m[3]);
+  if ((m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s))) return new Date(+m[3], m[2] - 1, +m[1]);
+  return null;
+}
+function classify(a) {
+  if (!a.hasSchema) return { zone: 'noschema', days: null, date: null };
+  const date = parseExpiry(a.expiryRaw);
+  if (!date) return { zone: a.expiryRaw == null || a.expiryRaw === '' ? 'empty' : 'unclear', days: null, date: null };
+  const t = new Date();
+  const days = Math.round((date - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 864e5);
+  const zone = days < 0 ? 'red' : days <= cfg.soon ? 'orange' : days <= cfg.upcoming ? 'yellow' : 'green';
+  return { zone, days, date };
+}
+const CARE = ['unclear', 'empty', 'noschema'];
+const ZONE = {
+  red: { label: 'Expired', cls: 'z-red', col: 'var(--z-red)' },
+  orange: { label: () => `Within ${cfg.soon} days`, cls: 'z-orange', col: 'var(--z-orange)' },
+  yellow: { label: () => `Within ${cfg.upcoming} days`, cls: 'z-yellow', col: 'var(--z-yellow)' },
+  green: { label: 'Valid', cls: 'z-green', col: 'var(--z-green)' },
+  care: { label: 'Needs metadata', cls: 'z-grey', col: 'var(--z-grey)' },
+  unclear: { label: 'Date not readable', cls: 'z-grey', col: 'var(--z-grey)' },
+  empty: { label: 'No date', cls: 'z-grey', col: 'var(--z-grey)' },
+  noschema: { label: 'No rights schema', cls: 'z-grey', col: 'var(--z-grey)' }
+};
+const zLabel = (z) => { const l = ZONE[z].label; return typeof l === 'function' ? l() : l; };
+const inZone = (v, z) => (z === 'care' ? CARE.includes(v.zone) : v.zone === z);
+const views = () => rows.map((a) => ({ a, ...classify(a) }));
+
+const TABS = [
+  { id: 'action', label: 'Action needed', test: (v) => (v.zone === 'red' && v.a.published) || v.zone === 'orange' },
+  { id: 'dated', label: 'All with expiry date', test: (v) => !!v.date },
+  { id: 'care', label: 'Needs metadata', test: (v) => CARE.includes(v.zone) }
+];
+
+function nextStep(v) {
+  if (replacements[v.a.assetId]) return { text: 'Replacement chosen', cls: 'chip' };
+  if (v.zone === 'red' && v.a.published) return { text: 'Unpublish', cls: 'chip chip--alert' };
+  if (v.zone === 'red') return { text: 'Offline, replace', cls: 'chip' };
+  if (v.zone === 'orange') return { text: 'Prepare replacement', cls: 'chip' };
+  if (CARE.includes(v.zone)) return { text: 'Add expiry date', cls: 'chip' };
+  return { text: '', cls: '' };
+}
+const thumb = (a, cls) => (a.thumbUrl ? `<img class="${cls}" src="${esc(a.thumbUrl)}" alt="" loading="lazy">` : `<span class="${cls}"></span>`);
+
+async function api(path, opt = {}) {
+  const r = await fetch(path, { ...opt, headers: { 'Content-Type': 'application/json', ...(key ? { 'x-extension-key': key } : {}), ...(opt.headers || {}) } });
+  const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+
+async function load(fresh) {
+  if (busy) return;
+  busy = true; $('refBtn').disabled = true;
+  try {
+    const d = await api(`/api/assets?schema=${encodeURIComponent(cfg.schema)}&field=${encodeURIComponent(cfg.field)}${fresh ? '&fresh=1' : ''}`);
+    rows = d.assets; loadedAt = new Date(d.loadedAt);
+    $('meta').textContent = `${d.total} assets · as of ${fmtTime(loadedAt)}`;
+    render();
+  } catch (e) {
+    $('banner').innerHTML = `<div class="banner banner--error"><b>Assets could not be loaded.</b> ${esc(e.message)}</div>`;
+    $('rows').innerHTML = ''; $('meta').textContent = 'Not loaded';
+  } finally { busy = false; $('refBtn').disabled = false; }
+}
+
+function render() {
+  const all = views();
+  const n = (z) => all.filter((v) => inZone(v, z)).length;
+  const live = all.filter((v) => v.zone === 'red' && v.a.published).length;
+
+  $('banner').innerHTML = live
+    ? `<div class="banner banner--warn"><b>${live} expired ${live === 1 ? 'asset is' : 'assets are'} still published.</b> Unpublish or replace ${live === 1 ? 'it' : 'them'} first. ${n('orange')} more expire within ${cfg.soon} days.</div>`
+    : `<div class="banner banner--info">No expired asset is published. ${n('orange')} expire within ${cfg.soon} days.</div>`;
+
+  const hint = { red: `${live} still published`, orange: 'Prepare replacements', yellow: 'Plan ahead', green: `Beyond ${cfg.upcoming} days`, care: 'No readable expiry date' };
+  $('stats').innerHTML = ['red', 'orange', 'yellow', 'green', 'care'].map((z) => `
+    <button class="stat" type="button" data-zone="${z}" aria-pressed="${zone === z}">
+      <span class="stat__label"><span class="dot" style="background:${ZONE[z].col}"></span>${esc(zLabel(z))}</span>
+      <span class="stat__value">${n(z)}</span><span class="stat__hint">${esc(hint[z])}</span></button>`).join('');
+
+  $('tabs').innerHTML = TABS.map((t) => `<button class="tab" type="button" role="tab" data-tab="${t.id}" aria-selected="${tab === t.id && !zone}">${t.label} <span class="tab__count">(${all.filter(t.test).length})</span></button>`).join('')
+    + (zone ? `<button class="tab" type="button" role="tab" aria-selected="true" data-zone="${zone}">${esc(zLabel(zone))} ✕</button>` : '');
+
+  const test = zone ? (v) => inZone(v, zone) : TABS.find((t) => t.id === tab).test;
+  const list = all.filter((v) => test(v) && (!q || v.a.name.toLowerCase().includes(q)))
+    .sort((x, y) => (x.days ?? 1e9) - (y.days ?? 1e9) || x.a.name.localeCompare(y.a.name));
+
+  $('rows').innerHTML = list.length ? list.map((v) => {
+    const s = nextStep(v);
+    return `<tr class="row--click" data-id="${esc(v.a.assetId)}" tabindex="0">
+      <td><div class="asset">${thumb(v.a, 'thumb')}<span class="asset__name">${esc(v.a.name)}</span></div></td>
+      <td class="num">${v.date ? fmtDate(v.date) : `<span class="muted">${esc(v.a.expiryRaw || '–')}</span>`}</td>
+      <td class="num">${v.days ?? ''}</td>
+      <td><span class="badge ${ZONE[v.zone].cls}">${esc(zLabel(v.zone))}</span></td>
+      <td class="hide-sm"><span class="chip ${v.a.published ? 'chip--live' : 'chip--off'}">${v.a.published ? 'Published' : 'Not published'}</span></td>
+      <td class="hide-sm">${s.text ? `<span class="${s.cls}">${s.text}</span>` : ''}</td></tr>`;
+  }).join('') : `<tr><td colspan="6" class="empty">No assets in this view.</td></tr>`;
+
+  draw();
+  if (openId) openDrawer(openId);
+}
+
+/* Timeline: one square per asset, stacked per day */
+const svg = $('strip');
+function draw() {
+  const W = svg.clientWidth, H = svg.clientHeight;
+  if (!W) return;
+  const dated = views().filter((v) => v.date);
+  const lo = -30, hi = 90, ml = 4, mr = 4, mt = 18, mb = 24;
+  const cw = (W - ml - mr) / (hi - lo + 1);
+  const x = (d) => ml + (Math.max(lo, Math.min(hi, d)) - lo) * cw;
+  const sq = Math.max(3, Math.min(12, cw - 1));
+  let out = '';
+  for (const [a, b, z] of [[lo, -1, 'red'], [0, cfg.soon, 'orange'], [cfg.soon + 1, cfg.upcoming, 'yellow'], [cfg.upcoming + 1, hi, 'green']]) {
+    if (b >= a) out += `<rect x="${x(a)}" y="${mt}" width="${x(b) + cw - x(a)}" height="${H - mt - mb}" fill="${ZONE[z].col}" opacity=".07"/>`;
+  }
+  const stack = {};
+  for (const v of dated) {
+    const d = Math.max(lo, Math.min(hi, v.days));
+    stack[d] = (stack[d] || 0) + 1;
+    out += `<rect x="${x(d) + (cw - sq) / 2}" y="${H - mb - stack[d] * (sq + 2)}" width="${sq}" height="${sq}" rx="2" fill="${ZONE[v.zone].col}" ${v.a.published ? '' : 'fill-opacity=".35"'} data-id="${esc(v.a.assetId)}" style="cursor:pointer"><title>${esc(v.a.name)}: ${v.days} days${v.a.published ? '' : ', not published'}</title></rect>`;
+  }
+  const tx = x(0) + cw / 2;
+  out += `<line x1="${tx}" x2="${tx}" y1="${mt - 8}" y2="${H - mb}" stroke="var(--ocean)" stroke-width="1.5"/><text x="${tx + 5}" y="${mt - 2}" style="fill:var(--ocean);font-weight:600">Today</text>`;
+  const step = W < 520 ? 30 : 15;
+  for (let d = lo; d <= hi; d += step) if (d) out += `<text x="${x(d) + cw / 2}" y="${H - 6}" text-anchor="middle">${d > 0 ? '+' : ''}${d}</text>`;
+  svg.innerHTML = out;
+}
+const resizeObserver = new ResizeObserver(draw);
+resizeObserver.observe(svg);
+
+function openDrawer(id) {
+  const a = rows.find((r) => r.assetId === id);
+  if (!a) return;
+  openId = id;
+  const v = { a, ...classify(a) };
+  const rep = replacements[id] && rows.find((r) => r.assetId === replacements[id]);
+  const when = v.days == null ? '' : v.days < 0 ? `, ${-v.days} days ago` : v.days === 0 ? ', today' : `, in ${v.days} days`;
+  $('drawer').innerHTML = `
+    <div class="drawer__head"><div><span class="badge ${ZONE[v.zone].cls}">${esc(zLabel(v.zone))}${when}</span><h2 class="drawer__title" id="drTitle">${esc(a.name)}</h2></div>
+      <button class="x" type="button" data-act="close" aria-label="Close">×</button></div>
+    <div class="drawer__body">
+      ${a.thumbUrl ? `<img class="preview" src="${esc(a.thumbUrl)}" alt="">` : ''}
+      <dl class="kv">
+        <dt>Expires</dt><dd>${v.date ? fmtDate(v.date) : esc(a.expiryRaw || 'Not maintained')}</dd>
+        <dt>Field</dt><dd><code>${esc(cfg.schema)} / ${esc(cfg.field)}</code></dd>
+        <dt>Published</dt><dd>${a.published ? 'Yes' : 'No'}</dd>
+        <dt>Asset ID</dt><dd><code>${esc(a.assetId)}</code></dd>
+      </dl>
+      <div class="step"><h3 class="step__title"><span class="step__num">1</span>Unpublish</h3>
+        ${a.published ? `<p>Removes the asset from delivery. Takes effect once the CDN cache expires.</p><button class="btn btn--danger btn--sm" type="button" data-act="unpub">Unpublish asset</button>` : `<p class="done">Not published</p>`}</div>
+      <div class="step"><h3 class="step__title"><span class="step__num">2</span>Choose replacement</h3>
+        ${rep ? `<p class="done">Replacement: ${esc(rep.name)}</p><button class="btn btn--ghost btn--sm" type="button" data-act="pick">Choose another</button>` : `<p>Pick a valid, published asset from this hub.</p><button class="btn btn--primary btn--sm" type="button" data-act="pick">Choose replacement</button>`}</div>
+      <div class="step step--later"><h3 class="step__title"><span class="step__num">3</span>Swap references</h3><p>Coming in stage 3: find the content items that use this asset and point them to the replacement.</p></div>
+    </div>`;
+  $('drawer').hidden = false; $('scrim').hidden = false;
+}
+function closeDrawer() { $('drawer').hidden = true; $('scrim').hidden = true; openId = null; }
+
+function dialog(title, body, actions) {
+  $('dlg').innerHTML = `<div class="dlg__head"><h2 class="dlg__title">${title}</h2></div><div class="dlg__body">${body}</div><div class="dlg__actions">${actions}</div>`;
+  $('dlgWrap').hidden = false;
+  $('dlg').querySelector('input,button')?.focus();
+}
+const closeDialog = () => { $('dlgWrap').hidden = true; };
+function toast(t) { const e = $('toast'); e.textContent = t; e.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { e.hidden = true; }, 3200); }
+function note(t) {
+  const n = new Date();
+  log.unshift(`${pad(n.getHours())}:${pad(n.getMinutes())} ${t}`);
+  $('log').innerHTML = log.map((l) => `<li>${esc(l)}</li>`).join('');
+  toast(t);
+}
+
+function settings() {
+  dialog('Settings for this hub', `
+    <div class="field"><label class="field__label" for="cs">Metadata schema</label><input class="input" id="cs" value="${esc(cfg.schema)}"></div>
+    <div class="field"><label class="field__label" for="cf">Expiry date field</label><input class="input" id="cf" value="${esc(cfg.field)}"></div>
+    <div class="row2">
+      <div class="field"><label class="field__label" for="c1">Expiring soon (days)</label><input class="input" id="c1" type="number" min="1" max="60" value="${cfg.soon}"></div>
+      <div class="field"><label class="field__label" for="c2">Upcoming (days)</label><input class="input" id="c2" type="number" min="2" max="180" value="${cfg.upcoming}"></div>
+    </div>
+    <p class="small muted">A later version suggests date fields from the hub's schemas automatically.</p>`,
+  `<button class="btn btn--ghost" type="button" data-act="cancel">Cancel</button><button class="btn btn--primary" type="button" data-act="save">Save</button>`);
+}
+function picker() {
+  const ok = views().filter((v) => v.zone === 'green' && v.a.published && v.a.assetId !== openId);
+  dialog('Choose replacement', `<p class="small muted">Valid, published assets. Inside Dynamic Content this will open the Amplience asset browser.</p>
+    <div class="pick">${ok.length ? ok.map((v) => `<button type="button" data-pick="${esc(v.a.assetId)}">${thumb(v.a, '')}${esc(v.a.name)}</button>`).join('') : '<p>No valid assets available.</p>'}</div>`,
+  `<button class="btn btn--ghost" type="button" data-act="cancel">Cancel</button>`);
+}
+
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-zone],[data-tab],[data-id],[data-act],[data-pick]');
+  if (!t) { if (e.target.id === 'scrim') closeDrawer(); if (e.target.id === 'dlgWrap') closeDialog(); return; }
+  if (t.dataset.zone) { zone = zone === t.dataset.zone ? null : t.dataset.zone; render(); return; }
+  if (t.dataset.tab) { tab = t.dataset.tab; zone = null; render(); return; }
+  if (t.dataset.pick) {
+    replacements[openId] = t.dataset.pick; store.set('expiryReplacements', replacements); closeDialog();
+    note(`Replacement chosen for ${rows.find((r) => r.assetId === openId).name}`); render(); return;
+  }
+  if (t.dataset.id && !t.dataset.act) { openDrawer(t.dataset.id); return; }
+  const a = rows.find((r) => r.assetId === openId);
+  switch (t.dataset.act) {
+    case 'close': closeDrawer(); break;
+    case 'cancel': closeDialog(); break;
+    case 'unpub':
+      dialog('Unpublish asset?', `<p><b>${esc(a.name)}</b> will be removed from delivery. Pages that still use it will show no image until the reference is swapped.</p>`,
+        `<button class="btn btn--ghost" type="button" data-act="cancel">Cancel</button><button class="btn btn--danger" type="button" data-act="unpubOk">Unpublish</button>`);
+      break;
+    case 'unpubOk':
+      t.disabled = true; t.textContent = 'Unpublishing…';
+      try {
+        const r = await api('/api/unpublish', { method: 'POST', body: JSON.stringify({ id: a.id }) });
+        a.published = false; closeDialog(); note(`${a.name} unpublished (job ${r.jobId})`); render();
+      } catch (err) { closeDialog(); note(`Unpublish failed: ${err.message}`); }
+      break;
+    case 'pick': picker(); break;
+    case 'save': {
+      const changed = cfg.schema !== $('cs').value.trim() || cfg.field !== $('cf').value.trim();
+      cfg.schema = $('cs').value.trim(); cfg.field = $('cf').value.trim();
+      cfg.soon = Math.max(1, +$('c1').value || 7); cfg.upcoming = Math.max(cfg.soon + 1, +$('c2').value || 30);
+      store.set('expiryCfg', cfg); closeDialog(); note('Settings saved');
+      if (changed) load(true); else render();
+      break;
+    }
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { if (!$('dlgWrap').hidden) closeDialog(); else closeDrawer(); }
+  if (e.key === 'Enter' && e.target.matches('tr[data-id]')) openDrawer(e.target.dataset.id);
+});
+$('cfgBtn').onclick = settings;
+$('refBtn').onclick = () => load(true);
+$('q').oninput = (e) => { q = e.target.value.toLowerCase(); render(); };
+
+/* Embedded in Dynamic Content: initialise the SDK and read installation parameters */
+async function boot() {
+  if (window.parent !== window) {
+    try {
+      const { init } = await import('https://cdn.jsdelivr.net/npm/dc-extensions-sdk@2/+esm');
+      const sdk = await Promise.race([init(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3000))]);
+      const p = sdk.params?.installation || {};
+      if (p.key) key = p.key;
+      if (!store.get('expiryCfg', null)) {
+        if (p.schema) cfg.schema = p.schema;
+        if (p.field) cfg.field = p.field;
+        if (p.soonDays) cfg.soon = +p.soonDays;
+        if (p.upcomingDays) cfg.upcoming = +p.upcomingDays;
+      }
+    } catch (e) { console.warn('Dynamic Content SDK not available', e); }
+  }
+  load(false);
+}
+boot();
+}

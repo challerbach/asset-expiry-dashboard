@@ -1,0 +1,6 @@
+node_modules
+.env
+.env.local
+.vercel
+check-output.json
+probe-output.json

@@ -1,0 +1,21 @@
+{
+  "name": "asset-expiry-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dynamic Content dashboard extension for expiring DAM assets",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check-api": "node scripts/check-api.mjs",
+    "probe": "node scripts/probe-graphql.mjs",
+    "probe-meta": "node scripts/probe-metadata.mjs",
+    "list-expiry": "node scripts/list-expiry.mjs",
+    "set-expiry": "node scripts/set-expiry.mjs",
+    "seed-demo": "node scripts/seed-demo.mjs",
+    "dev": "node scripts/dev-server.mjs",
+    "register-extension": "node scripts/register-extension.mjs",
+    "deploy": "npx vercel --prod"
+  }
+}

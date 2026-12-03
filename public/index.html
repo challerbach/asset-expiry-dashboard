@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Asset Expiry</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <div>
+      <h1 class="header__title">Asset Expiry</h1>
+      <p class="header__sub">Which DAM assets lose their usage rights soon, and what needs to happen.</p>
+    </div>
+    <div class="header__meta">
+      <span class="pill pill--proto" title="Prototype extension built on Amplience APIs">Prototype</span>
+      <span class="pill" id="meta">Loading…</span>
+      <button class="btn btn--ghost" id="refBtn" type="button">Refresh</button>
+      <button class="btn btn--ghost" id="cfgBtn" type="button">Settings</button>
+    </div>
+  </header>
+
+  <div id="banner"></div>
+  <section class="stats" id="stats" aria-label="Expiry overview"></section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <h2 class="panel__title">Expiry timeline</h2>
+      <span class="small muted">Next 90 days, earlier and later dates collected at the edges. Faded squares are not published.</span>
+    </div>
+    <div class="panel__body"><div class="fig"><svg id="strip" role="img" aria-label="Assets placed by days until expiry"></svg></div></div>
+  </section>
+
+  <section class="panel">
+    <div class="toolbar">
+      <div class="tabs" role="tablist" id="tabs"></div>
+      <input class="input search" id="q" type="search" placeholder="Search assets" aria-label="Search assets">
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Asset</th><th class="num">Expires</th><th class="num">Days</th><th>Status</th><th class="hide-sm">Published</th><th class="hide-sm">Action</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="6" class="empty">Loading assets…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details class="log"><summary>Activity log</summary><ol id="log"></ol></details>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden role="dialog" aria-modal="true" aria-labelledby="drTitle"></aside>
+<div class="dlg-wrap" id="dlgWrap" hidden><div class="dlg" id="dlg" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
