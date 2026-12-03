@@ -66,8 +66,11 @@ For direct testing outside Dynamic Content: `https://asset-expiry-dashboard.verc
 
 ## Known limits
 
-- Asset search cannot filter on custom metadata, so metadata is read per asset through REST.
-  About 3 to 5 s for 132 assets; large hubs need an index or cache.
-- `metadata(schemaName)` inside `assetSearch` returns "Forbidden" per asset (to be clarified internally).
+- Asset search cannot filter on custom metadata, so every asset is loaded and its metadata read through GraphQL
+  (aliased `node(id)` queries, 50 per request). About 6 to 8 s for 132 assets; large hubs need an index or cache.
+- GraphQL answers "Forbidden" for `metadata(schemaName)` on an asset that does not have that schema; inside a
+  list query this wipes the whole response, hence the aliased `node()` queries.
+- The DAM REST host `dam-api-us1.amplience.net` is not publicly resolvable (ENOTFOUND on Vercel). Local scripts can
+  use it with `USE_DAM_REST=1`.
 - `EXTENSION_KEY` is demo protection only; customer rollouts need a real check of the Dynamic Content user.
 - The chosen replacement is kept in the browser for now.
