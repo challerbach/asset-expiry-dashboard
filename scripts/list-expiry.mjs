@@ -2,7 +2,7 @@
 // Usage: npm run list-expiry
 import { loadEnv } from '../lib/env.mjs';
 import { credentialsFor } from '../lib/http.mjs';
-import { getToken, fetchAssetsWithField } from '../lib/amplience.mjs';
+import { getToken, fetchAssetsWithField, gqlStats } from '../lib/amplience.mjs';
 import { classify } from '../lib/expiry.mjs';
 
 const env = loadEnv();
@@ -31,6 +31,8 @@ if (errs.length) console.log(`Metadata not readable for ${errs.length} assets, e
 for (const [type, t] of Object.entries(byType || {})) {
   if (t.loaded !== t.total) console.log(`WARNING: ${type}: search reports ${t.total} assets, but ${t.loaded} were loaded (paging stopped early?)`);
 }
+const st = gqlStats();
+console.log(`GraphQL requests: ${st.requests}${st.rateLimited ? ` (${st.rateLimited} rate limited and retried)` : ''}`);
 console.log(`${total} active assets (${types.join(', ')}) loaded in ${Date.now() - t0} ms (schema ${schema}, field ${field})\n`);
 console.log(`Expired ${count('red')} | within 7 days ${count('orange')} | within 30 days ${count('yellow')} | valid ${count('green')} | not readable ${count('unclear')} | empty field ${count('empty')} | no schema ${count('noschema')}\n`);
 if (rows.length && count('noschema') === rows.length) {
