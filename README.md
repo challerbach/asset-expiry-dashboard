@@ -37,6 +37,13 @@ npm run dev            # http://localhost:3000
 | `npm run find-usages -- "<name>"` | List the content items that use an asset (read only) |
 | `npm run check-deployment` | Call the live API like the extension and summarise the answer |
 | `npm run check-api`, `probe`, `probe-meta` | API exploration |
+| `npm run inspect-asset -- <assetId>` | One asset with all metadata schemas and values (DAM REST) |
+| `npm run find-schemas` | Metadata schemas and fields on a sample of assets (DAM REST) |
+| `npm run which-hub` | Hubs the credentials reach, the user behind them, their default Content Hub |
+| `probe-hub`, `probe-mediahub`, `probe-metadata-gql`, `debug-repo-*` | Diagnostics for the hub to Content Hub link |
+
+Local scripts use the hub in `DC_HUB_ID`, its credentials (`AMPLIENCE_PAT_<hubId>` etc., else the unsuffixed ones)
+and `EXPIRY_SCHEMA` / `EXPIRY_FIELD` from `.env`.
 
 ## Deploy to Vercel
 
@@ -80,8 +87,19 @@ For direct testing outside Dynamic Content: `https://asset-expiry-dashboard.verc
 - Swapping saves a new version (with a version check). Publishing needs a separate click and is only offered
   when the item had no other unpublished changes before.
 
+## Which assets a hub sees
+
+`assetSearch` only searches the default Content Hub of the credentials, whatever hub the extension runs in.
+So assets are read through the hub's own Content Hub: the hub settings name the DAM endpoint
+(`settings.publishing.platforms.amplience_dam.endpoint`), the media hub with that tag gives the asset repositories,
+and every repository and folder (recursively) is listed. Status and type are filtered in code.
+
+The credentials need classic DAM access to that Content Hub. Media Hub roles alone are only enforced in the
+Unified App and give "Forbidden" or "Unauthorized" through the API.
+
 ## Known limits
 
+- Loading walks every folder: about 19 s for 601 assets in 23 folders (erquad). Large hubs need a synced index.
 - Asset search cannot filter on custom metadata, so every asset is loaded and its metadata read through GraphQL
   (aliased `node(id)` queries, 50 per request). About 6 to 8 s for 132 assets; large hubs need an index or cache.
 - GraphQL answers "Forbidden" for `metadata(schemaName)` on an asset that does not have that schema; inside a

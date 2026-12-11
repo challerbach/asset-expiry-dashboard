@@ -4,3 +4,7 @@ node_modules
 .vercel
 check-output.json
 probe-output.json
+probe-hub-output.json
+probe-mediahub-output.json
+probe-metadata-gql-output.json
+debug-repo-metadata-output.json

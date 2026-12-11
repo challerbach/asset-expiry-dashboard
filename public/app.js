@@ -37,6 +37,7 @@ function parseExpiry(raw) {
   return null;
 }
 function classify(a) {
+  if (a.metadataError) return { zone: 'unclear', days: null, date: null };
   if (!a.hasSchema) return { zone: 'noschema', days: null, date: null };
   const date = parseExpiry(a.expiryRaw);
   if (!date) return { zone: a.expiryRaw == null || a.expiryRaw === '' ? 'empty' : 'unclear', days: null, date: null };
@@ -52,7 +53,7 @@ const ZONE = {
   yellow: { label: () => `Within ${cfg.upcoming} days`, cls: 'z-yellow', col: 'var(--z-yellow)' },
   green: { label: 'Valid', cls: 'z-green', col: 'var(--z-green)' },
   care: { label: 'Needs metadata', cls: 'z-grey', col: 'var(--z-grey)' },
-  unclear: { label: 'Date not readable', cls: 'z-grey', col: 'var(--z-grey)' },
+  unclear: { label: 'Not readable', cls: 'z-grey', col: 'var(--z-grey)' },
   empty: { label: 'No date', cls: 'z-grey', col: 'var(--z-grey)' },
   noschema: { label: 'No rights schema', cls: 'z-grey', col: 'var(--z-grey)' }
 };
