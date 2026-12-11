@@ -34,5 +34,8 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
     "@vercel/blob": "^2.9.0"
+  },
+  "overrides": {
+    "zod": "^4.6.6"
   }
 }
