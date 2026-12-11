@@ -32,6 +32,7 @@
     "sync": "node scripts/sync.mjs"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.0.0"
+    "@neondatabase/serverless": "^1.0.0",
+    "@vercel/blob": "^2.9.0"
   }
 }
