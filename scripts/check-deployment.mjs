@@ -15,7 +15,7 @@ console.log(`HTTP ${r.status}`);
 if (!r.ok) { console.log(j); process.exit(1); }
 const a = j.assets || [];
 console.log({
-  hub: j.hub, schema: j.schema, field: j.field, total: j.total, ms: j.ms, cached: !!j.cached,
+  hub: j.hub, contentHub: j.contentHub ? `${j.contentHub.endpoint} (${j.contentHub.repositories.join(', ')})` : '(not reported: old code or assetSearch)', schema: j.schema, field: j.field, total: j.total, ms: j.ms, cached: !!j.cached,
   metadataSource: j.metadataSource, restErrorSample: j.restErrorSample,
   metadataErrors: j.metadataErrors, metadataErrorSample: j.metadataErrorSample,
   withSchema: a.filter((x) => x.hasSchema).length,
