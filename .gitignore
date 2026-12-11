@@ -8,3 +8,4 @@ probe-hub-output.json
 probe-mediahub-output.json
 probe-metadata-gql-output.json
 debug-repo-metadata-output.json
+probe-update-output.json

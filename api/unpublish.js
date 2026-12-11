@@ -1,6 +1,7 @@
 // POST /api/unpublish  { "id": "<GraphQL asset ID>" }   (header x-hub-id, x-extension-key)
 import { send, authProblem, readJson, authorized, hubOf, credentialsFor } from '../lib/http.mjs';
 import { getToken, unpublishAsset } from '../lib/amplience.mjs';
+import { dbEnabled, markPublished } from '../lib/db.mjs';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
@@ -12,6 +13,8 @@ export default async function handler(req, res) {
     const { id } = await readJson(req);
     if (!id) return send(res, 400, { error: 'id is missing' });
     const jobId = await unpublishAsset(await getToken(creds), id);
+    // Keep the stored snapshot in step until the next sync
+    if (dbEnabled()) await markPublished(hub, id, false).catch(() => {});
     send(res, 200, { ok: true, jobId });
   } catch (e) {
     send(res, 502, { error: e.message });

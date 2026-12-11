@@ -97,6 +97,22 @@ and every repository and folder (recursively) is listed. Status and type are fil
 The credentials need classic DAM access to that Content Hub. Media Hub roles alone are only enforced in the
 Unified App and give "Forbidden" or "Unauthorized" through the API.
 
+## Snapshot database
+
+The GraphQL API allows 60 requests per minute per API key, and a full load of a hub takes
+many of them (erquad: 18 requests, about 25 s). With a Postgres database (`DATABASE_URL`, e.g. Neon
+from the Vercel Marketplace) the dashboard answers from a stored snapshot instead:
+
+- `/api/sync` (Vercel cron, every 15 minutes, protected by `CRON_SECRET`) refreshes every hub the dashboard
+  has been opened in, one after another.
+- `/api/assets` serves the snapshot in milliseconds. "Refresh" in the dashboard (`?fresh=1`), the first request
+  of a hub and a changed mapping load live and store a new snapshot.
+- Unpublishing updates the stored row right away.
+- Tables (created automatically): `hub_config` (mapping and last sync per hub), `assets`, `sync_runs`.
+- `npm run sync` takes a snapshot of `DC_HUB_ID` locally and lists the last runs.
+
+Without `DATABASE_URL` everything works live as before.
+
 ## Known limits
 
 - Loading walks every folder: about 19 s for 601 assets in 23 folders (erquad). Large hubs need a synced index.

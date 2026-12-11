@@ -15,6 +15,7 @@
     "find-schemas": "node scripts/find-schemas.mjs",
     "which-hub": "node scripts/which-hub.mjs",
     "inspect-asset": "node scripts/inspect-asset.mjs",
+    "probe-update": "node scripts/probe-update.mjs",
     "probe-metadata-gql": "node scripts/probe-metadata-gql.mjs",
     "debug-repo-metadata": "node scripts/debug-repo-metadata.mjs",
     "debug-repo-paging": "node scripts/debug-repo-paging.mjs",
@@ -27,6 +28,10 @@
     "deploy": "npx vercel --prod",
     "check-deployment": "node scripts/check-deployment.mjs",
     "find-usages": "node scripts/find-usages.mjs",
-    "check-preview": "node scripts/check-preview.mjs"
+    "check-preview": "node scripts/check-preview.mjs",
+    "sync": "node scripts/sync.mjs"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0"
   }
 }
