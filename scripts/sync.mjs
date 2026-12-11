@@ -1,12 +1,13 @@
-// Takes a snapshot of the hub in DC_HUB_ID into the database (DATABASE_URL), like the cron job does,
+// Takes a snapshot of the hub in DC_HUB_ID into the store (Vercel Blob or Postgres), like the cron job does,
 // and prints the last sync runs. Usage: npm run sync
 import { loadEnv } from '../lib/env.mjs';
 import { credentialsFor, damBase } from '../lib/http.mjs';
-import { dbEnabled, lastRuns } from '../lib/db.mjs';
+import { dbEnabled, lastRuns, storeName } from '../lib/db.mjs';
 import { syncHub } from '../lib/sync.mjs';
 
 const env = loadEnv();
-if (!dbEnabled()) { console.log('Set DATABASE_URL in .env first (e.g. from the Neon integration in Vercel).'); process.exit(1); }
+if (!dbEnabled()) { console.log('Set BLOB_READ_WRITE_TOKEN (Vercel Blob store) or DATABASE_URL (Postgres) in .env first.'); process.exit(1); }
+console.log(`Store: ${storeName()}`);
 const hub = (env.DC_HUB_ID || '').toLowerCase();
 const creds = credentialsFor(hub) || env;
 const r = await syncHub(hub, creds, {

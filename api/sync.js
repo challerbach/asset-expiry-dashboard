@@ -11,7 +11,7 @@ const env = loadEnv();
 export default async function handler(req, res) {
   const secret = env.CRON_SECRET;
   if (!secret || req.headers.authorization !== `Bearer ${secret}`) return send(res, 401, { error: 'Not authorised' });
-  if (!dbEnabled()) return send(res, 200, { skipped: 'No database configured (DATABASE_URL)' });
+  if (!dbEnabled()) return send(res, 200, { skipped: 'No snapshot store configured (Vercel Blob or DATABASE_URL)' });
   const results = [];
   for (const cfg of await listConfigs()) {
     const creds = credentialsFor(cfg.hub_id);

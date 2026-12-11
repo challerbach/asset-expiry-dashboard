@@ -3,11 +3,15 @@
 import { loadEnv } from '../lib/env.mjs';
 
 const env = loadEnv();
-const base = (process.argv[2] || 'https://asset-expiry-dashboard.vercel.app').replace(/\/$/, '');
-const hub = env.DC_HUB_ID;
+// Usage: npm run check-deployment [-- <url>] [-- --hub <hubId>]
+const args = process.argv.slice(2);
+const hubArg = args.includes('--hub') ? args[args.indexOf('--hub') + 1] : null;
+const base = (args.find((a) => /^https?:\/\//.test(a)) || 'https://asset-expiry-dashboard.vercel.app').replace(/\/$/, '');
+const hub = hubArg || env.DC_HUB_ID;
 const key = env[`EXTENSION_KEY_${hub}`] || env.EXTENSION_KEY;
-const schema = env.EXPIRY_SCHEMA || 'hbrightsv1';
-const field = env.EXPIRY_FIELD || '07rightsexpiry';
+// With --hub the mapping of that hub can be given as --schema / --field; else .env, else the demo hub's
+const schema = (args.includes('--schema') && args[args.indexOf('--schema') + 1]) || (hubArg ? 'hbrightsv1' : env.EXPIRY_SCHEMA || 'hbrightsv1');
+const field = (args.includes('--field') && args[args.indexOf('--field') + 1]) || (hubArg ? '07rightsexpiry' : env.EXPIRY_FIELD || '07rightsexpiry');
 
 const r = await fetch(`${base}/api/assets?schema=${schema}&field=${field}&fresh=1`, { headers: { 'x-hub-id': hub, 'x-extension-key': key } });
 const j = await r.json().catch(() => ({}));
